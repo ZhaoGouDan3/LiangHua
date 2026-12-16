@@ -8,11 +8,13 @@ const STRATEGIES = [
     defaultParams: {
       traderCode: 'AUTO_TOP10',
       traderName: '前10名自动轮询',
+      capitalCapUsdt: 14,
       marginPct: 30,
       leverage: 20,
       stopLossPct: 4.0,
       takeProfitPct: 12.0,
       pctMode: 'capital',
+      autoSwitchOnLoss: true,
       maxHoldSec: 0,
       cooldownSec: 5,
     },
@@ -20,13 +22,15 @@ const STRATEGIES = [
   {
     id: 'mimic_pro_swing',
     name: '② 模仿策略：高胜率 2 档极值回归 (15m极值企稳 · 最多补1笔 · 限价止盈)',
-    desc: '模仿欧易胜率榜 75%+ 带单员核心打法：只在 15m 布林上下轨极值 + RSI14 超买/超卖 + 5m 企稳时限价进场(0.02%)；首仓轻仓20%×10x，若被插针反向偏离0.3%最多补1笔(30%)拉近均价，小幅回抽即全仓限价止盈(+1.5%)，总本金-3.5%硬止损绝不扛爆。',
+    desc: '模仿欧易胜率榜 75%+ 带单员核心打法：只在 15m 布林上下轨极值 + RSI14 超买/超卖 + 5m 企稳时限价进场(0.02%)；首仓轻仓25%×10x，若被插针反向偏离0.3%最多补1笔(35%)拉近均价，小幅回抽即全仓限价止盈(+1.8%)，总本金-3.5%硬止损绝不扛爆。',
     defaultParams: {
-      marginPct: 20,
+      capitalCapUsdt: 14,
+      marginPct: 25,
       leverage: 10,
       stopLossPct: 3.5,
-      takeProfitPct: 1.5,
+      takeProfitPct: 1.8,
       pctMode: 'capital',
+      autoSwitchOnLoss: true,
       maxHoldSec: 0,
       cooldownSec: 20,
       entryTtlSec: 30,
@@ -35,15 +39,17 @@ const STRATEGIES = [
   {
     id: 'custom_strategy',
     name: '③ 自定义策略 (自由配置网格 / 波段 / 杠杆 / 止盈止损)',
-    desc: '全参数由你自主定义：可选「智能合约网格(低买高卖0.02%)」或「15m+1m顺势波段」，自由设定仓位比例、杠杆(1~100x)、格距、止盈止损，也支持点上方按钮让 AI 自动抄参数。',
+    desc: '全参数由你自主定义：可选「智能合约网格(低买高卖0.02%)」或「15m+1m顺势波段」，自由设定本金上限(如14U)、仓位比例、杠杆(1~100x)、格距、止盈止损，也支持点上方按钮让 AI 自动抄参数。',
     defaultParams: {
       customMode: 'grid', // 'grid' 智能网格 | 'scalp' 顺势波段
+      capitalCapUsdt: 14,
       marginPct: 30,
       leverage: 10,
       stopLossPct: 3.0,
       takeProfitPct: 2.0,
       pctMode: 'capital',
       gridStepUsd: 4.0,
+      autoSwitchOnLoss: true,
       maxHoldSec: 0,
       cooldownSec: 10,
       entryTtlSec: 25,
@@ -117,12 +123,88 @@ class StrategyRunner {
     this._lockedLeaderName = '';
     this._mimicAddCount = 0;
     this._mimicLastTpPx = 0;
+    this._consecutiveLosses = 0;
+    this._totalConsecutiveLosses = 0;
+    this._circuitPauseUntil = 0;
     this._lastCopyCheckMs = 0;
     this._lastLeaderDir = 'flat';
     this._lockedLeaderCode = '';
     this._lockedLeaderName = '';
     this._mimicAddCount = 0;
     this._mimicLastTpPx = 0;
+    this._consecutiveLosses = 0;
+    this._totalConsecutiveLosses = 0;
+    this._circuitPauseUntil = 0;
+  }
+
+  _getEffectiveCapital(posMargin = 0, posOpenFee = 0) {
+    const cap = Number(this.params.capitalCapUsdt) || 0;
+    const realTotal = Math.max(posMargin, (this.engine.state.usdt || 0) + posMargin + posOpenFee);
+    if (cap > 0) return Math.min(realTotal, cap);
+    return realTotal;
+  }
+
+  _calcCappedMargin(marginPct, leverage, orderType = 'maker') {
+    const pct = Math.min(100, Math.max(1, Number(marginPct) || 30)) / 100;
+    const lev = Math.min(100, Math.max(1, Number(leverage) || 10));
+    const feeRate = orderType === 'maker' ? 0.0002 : 0.0005;
+    const realAvail = Math.max(0, this.engine.state.usdt || 0);
+    const cap = Number(this.params.capitalCapUsdt) || 0;
+    const usableBase = cap > 0 ? Math.min(realAvail, cap) : realAvail;
+    const maxSafe = usableBase / (1 + lev * feeRate + 1e-6);
+    return Math.min(maxSafe, usableBase * pct);
+  }
+
+  async _recordClosedOutcome(netPnl) {
+    if (!Number.isFinite(netPnl)) return;
+    if (netPnl > 0) {
+      this._consecutiveLosses = 0;
+      this._totalConsecutiveLosses = 0;
+      return;
+    }
+    this._consecutiveLosses += 1;
+    this._totalConsecutiveLosses += 1;
+    if (this.params.autoSwitchOnLoss === false) return;
+
+    if (this._totalConsecutiveLosses >= 5) {
+      this.engine.addLog('WARN', `[连亏熔断停机] 累计连续亏损 ${this._totalConsecutiveLosses} 单，已自动停止全部策略保护本金！`);
+      this.stop(true);
+      this._lastSignal = `⚠️ 累计连亏 ${this._totalConsecutiveLosses} 单触发熔断保护，已自动停机保本金！`;
+      return;
+    }
+
+    if (this._consecutiveLosses >= 3) {
+      this._consecutiveLosses = 0;
+      this._circuitPauseUntil = Date.now() + 5 * 60 * 1000;
+      const prevId = this.activeStrategyId;
+      let nextId = prevId === 'mimic_pro_swing' ? 'custom_strategy' : 'mimic_pro_swing';
+      let nextCustomMode = (this.params.customMode || 'grid') === 'grid' ? 'scalp' : 'grid';
+      let reason = '切换市场体制策略以避开连续挨打';
+
+      if (this.ai && this.ai.config && this.ai.config.enabled && typeof this.ai.suggestBestStrategy === 'function') {
+        try {
+          const picked = await this.ai.suggestBestStrategy('XAU-USDT-SWAP');
+          if (picked && picked.strategyId && picked.strategyId !== prevId) {
+            nextId = picked.strategyId;
+            reason = picked.reason || reason;
+          }
+        } catch (_) {}
+      }
+
+      const nextMeta = STRATEGIES.find((s) => s.id === nextId) || STRATEGIES[1];
+      this.activeStrategyId = nextMeta.id;
+      this.params = {
+        ...nextMeta.defaultParams,
+        capitalCapUsdt: this.params.capitalCapUsdt,
+        autoSwitchOnLoss: true,
+        ...(nextMeta.id === 'custom_strategy' ? { customMode: nextCustomMode } : {}),
+      };
+      this._gridAnchor = 0;
+      this._mimicAddCount = 0;
+      this._mimicLastTpPx = 0;
+      this.engine.addLog('WARN', `[连亏3单自动换策略] 已强制冷静5分钟，并自动切换为「${nextMeta.name}」：${reason}`);
+      this._lastSignal = `⚠️ 连亏3单触发熔断！已切换为「${nextMeta.name}」，强制冷静5分钟后再开单`;
+    }
   }
 
   _checkAiReversalExit(activePos, curPx) {
@@ -180,6 +262,9 @@ class StrategyRunner {
     this._lockedLeaderName = '';
     this._mimicAddCount = 0;
     this._mimicLastTpPx = 0;
+    this._consecutiveLosses = 0;
+    this._totalConsecutiveLosses = 0;
+    this._circuitPauseUntil = 0;
 
     this.running = true;
     if (this.ai && typeof this.ai.setStrategyRunning === 'function') {
@@ -222,6 +307,11 @@ class StrategyRunner {
 
   async _safeTick() {
     if (!this.running || this._ticking) return;
+    if (this._circuitPauseUntil > Date.now()) {
+      const left = Math.ceil((this._circuitPauseUntil - Date.now()) / 1000);
+      this._lastSignal = `连亏3单熔断冷静中（剩余 ${left}s），随后自动启用新策略：${this.activeStrategyId}`;
+      return;
+    }
     this._ticking = true;
     try {
       if (this.activeStrategyId === 'copy_trader') {
@@ -271,7 +361,7 @@ class StrategyRunner {
       const margin = activePos.margin;
       const openFee = activePos.openFee || 0;
       const fundingPaid = activePos.fundingPaid || 0;
-      const totalCapital = Math.max(margin, this.engine.state.usdt + margin + openFee);
+      const totalCapital = this._getEffectiveCapital(margin, openFee);
       const closeSide = dir === 'long' ? 'short' : 'long';
       const curPx = this.feed.getExecutionPrice(instId, closeSide) || (this.feed.tickers[instId]?.last || entry);
       const rawPnl = dir === 'long' ? (curPx - entry) * qty : (entry - curPx) * qty;
@@ -361,11 +451,11 @@ class StrategyRunner {
     // 我们空仓且带单员有持仓 -> 同步开仓跟进！
     if (!activePos && (leader.dir === 'long' || leader.dir === 'short')) {
       const avail = this.engine.state.usdt;
-      if (avail < 5) {
+      if (avail < 1) {
         this._lastSignal = `可用余额不足 (${avail.toFixed(2)} U)，暂停跟单`;
         return;
       }
-      const useMargin = this.engine.calcDynamicMargin(marginPct, lev, 'taker');
+      const useMargin = this._calcCappedMargin(marginPct, lev, 'taker');
       const exec = this.feed.getSlippageExecution(instId, leader.dir, useMargin * lev);
       const fillPx = exec.fillPrice || (this.feed.tickers[instId]?.last || 0);
       if (!fillPx || fillPx <= 0) return;
@@ -429,7 +519,7 @@ class StrategyRunner {
       const margin = activePos.margin;
       const openFee = activePos.openFee || 0;
       const fundingPaid = activePos.fundingPaid || 0;
-      const totalCapital = Math.max(margin, this.engine.state.usdt + margin + openFee);
+      const totalCapital = this._getEffectiveCapital(margin, openFee);
 
       const targetTpUsdt = totalCapital * (tpPct / 100);
       const targetSlUsdt = totalCapital * (slPct / 100);
@@ -476,9 +566,9 @@ class StrategyRunner {
       );
       const adversePct = dir === 'long' ? ((entry - curPx) / entry) * 100 : ((curPx - entry) / entry) * 100;
       if (this._mimicAddCount === 0 && !pendingAdd && adversePct >= 0.30 && takerCapPct > -slPct * 0.75) {
-        const addPct = Math.min(35, Math.round(marginPct * 1.5));
-        const addMargin = this.engine.calcDynamicMargin(addPct, lev, 'maker');
-        if (addMargin >= 2) {
+        const addPct = Math.min(40, Math.round(marginPct * 1.4));
+        const addMargin = this._calcCappedMargin(addPct, lev, 'maker');
+        if (addMargin >= 0.8) {
           const book = this.feed.books[instId];
           const tk = this.feed.tickers[instId];
           const addPx = dir === 'long'
@@ -527,6 +617,7 @@ class StrategyRunner {
         this._mimicAddCount = 0;
         this._mimicLastTpPx = 0;
         this._lastSignal = `${tag}平仓 @ ${trade.price.toFixed(1)}`;
+        await this._recordClosedOutcome(trade.pnl);
       }
       return;
     }
@@ -607,8 +698,8 @@ class StrategyRunner {
     }
 
     const avail = this.engine.state.usdt;
-    if (avail < 5) return;
-    const useMargin = this.engine.calcDynamicMargin(marginPct, lev, 'maker');
+    if (avail < 1) return;
+    const useMargin = this._calcCappedMargin(marginPct, lev, 'maker');
     const tk = this.feed.tickers[instId];
     const makerPx = sigDir === 'long'
       ? ((book && book.bids && book.bids[0]) ? book.bids[0][0] : (tk ? tk.bidPx : 0))
@@ -665,7 +756,7 @@ class StrategyRunner {
       const margin = activePos.margin;
       const openFee = activePos.openFee || 0;
       const fundingPaid = activePos.fundingPaid || 0;
-      const totalCapital = Math.max(margin, this.engine.state.usdt + margin + openFee);
+      const totalCapital = this._getEffectiveCapital(margin, openFee);
 
       // 撤掉未成交的同策略开仓挂单（防止单边连环加仓超载）
       this.engine.cancelOrdersByFilter(
@@ -734,6 +825,7 @@ class StrategyRunner {
         this._hadPosLastTick = false;
         this._gridAnchor = Number(curLast.toFixed(1));
         this._lastSignal = `${hitSl ? '网格硬止损' : 'AI防单边撤退'}平仓 @ ${trade.price.toFixed(1)}，${Math.round(cooldownMs / 1000)}秒后重置网格锚点`;
+        await this._recordClosedOutcome(trade.pnl);
       }
       return;
     }
@@ -794,14 +886,14 @@ class StrategyRunner {
     }
 
     const avail = this.engine.state.usdt;
-    if (avail < 5) {
-      this._lastSignal = `可用保证金不足 (${avail.toFixed(2)} U < 5 U)，网格暂停挂单`;
+    if (avail < 1) {
+      this._lastSignal = `可用保证金不足 (${avail.toFixed(2)} U < 1 U)，网格暂停挂单`;
       return;
     }
     // 双向网格时单边最多用一半设定比例，避免双边同时占满保证金
     const slicePct = (needLong && needShort) ? Math.min(48, marginPct) : marginPct;
-    const useMargin = this.engine.calcDynamicMargin(slicePct, lev, 'maker');
-    if (useMargin < 1) return;
+    const useMargin = this._calcCappedMargin(slicePct, lev, 'maker');
+    if (useMargin < 0.5) return;
 
     if (needLong && !hasLongOrd && buyPx < curLast) {
       this.engine.placeLimitOrder({
@@ -965,7 +1057,7 @@ class StrategyRunner {
       const margin = activePos.margin;
       const openFee = activePos.openFee || 0;
       const fundingPaid = activePos.fundingPaid || 0;
-      const totalCapital = Math.max(margin, this.engine.state.usdt + margin + openFee);
+      const totalCapital = this._getEffectiveCapital(margin, openFee);
 
       let slPrice = 0;
       let tpPrice = 0;
@@ -1085,6 +1177,7 @@ class StrategyRunner {
         const pnlStr = (trade.pnl >= 0 ? '+' : '') + trade.pnl.toFixed(2);
         const label = hitTrailTakeProfit ? '移动锁利' : (hitQuickProfit ? '见好就收' : (hitSl ? '市价止损' : (aiExitReason ? aiExitReason : '超时时间止损')));
         this._lastSignal = `${label}平仓 @ ${trade.price.toFixed(1)} (净盈亏 ${pnlStr}U)，${Math.round(cooldownMs / 1000)}秒后继续`;
+        await this._recordClosedOutcome(trade.pnl);
       }
       return;
     }
@@ -1141,12 +1234,12 @@ class StrategyRunner {
     }
 
     const avail = this.engine.state.usdt;
-    if (avail < 5) {
-      this._lastSignal = `可用保证金不足 (${avail.toFixed(2)} U < 5 U)，已暂停开单`;
+    if (avail < 1) {
+      this._lastSignal = `可用保证金不足 (${avail.toFixed(2)} U < 1 U)，已暂停开单`;
       return;
     }
-    const useMargin = this.engine.calcDynamicMargin(marginPct, lev, 'maker');
-    if (useMargin < 1) return;
+    const useMargin = this._calcCappedMargin(marginPct, lev, 'maker');
+    if (useMargin < 0.5) return;
     const book = this.feed.books[instId];
     const tk = this.feed.tickers[instId];
     // 改回限价挂单开仓（买一开多 / 卖一开空，0.02% Maker 比市价省 60% 手续费！）
@@ -1263,7 +1356,7 @@ class StrategyRunner {
       const openFee = activePos.openFee || 0;
       const fundingPaid = activePos.fundingPaid || 0;
       // 账户总本金基数 = 可用余额 + 当前仓位保证金 + 开仓手续费（100U开20U仓时精确等于 100U）
-      const totalCapital = Math.max(margin, this.engine.state.usdt + margin + openFee);
+      const totalCapital = this._getEffectiveCapital(margin, openFee);
 
       let slPrice = 0;
       let tpPrice = 0;
@@ -1384,12 +1477,12 @@ class StrategyRunner {
     }
 
     const avail = this.engine.state.usdt;
-    if (avail < 5) {
-      this._lastSignal = `可用保证金不足 (${avail.toFixed(2)} U < 5 U)，已暂停开单`;
+    if (avail < 1) {
+      this._lastSignal = `可用保证金不足 (${avail.toFixed(2)} U < 1 U)，已暂停开单`;
       return;
     }
-    const useMargin = this.engine.calcDynamicMargin(marginPct, lev, 'maker');
-    if (useMargin < 1) return;
+    const useMargin = this._calcCappedMargin(marginPct, lev, 'maker');
+    if (useMargin < 0.5) return;
     const book = this.feed.books[instId];
     const tk = this.feed.tickers[instId];
     // 挂 Maker 限价：开多挂买一 Bid1，开空挂卖一 Ask1

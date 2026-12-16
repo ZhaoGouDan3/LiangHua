@@ -72,7 +72,7 @@ class PaperEngine {
 
   reset(initialUsdt = DEFAULT_INITIAL_USDT) {
     const val = Number(initialUsdt);
-    const clean = Number.isFinite(val) && val >= 10 ? val : DEFAULT_INITIAL_USDT;
+    const clean = Number.isFinite(val) && val >= 5 ? val : DEFAULT_INITIAL_USDT;
     this.state = this._createInitial(clean);
     this.addLog('INFO', `模拟账户已重置，初始资金 ${clean.toFixed(2)} USDT`);
     return this.state;
