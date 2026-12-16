@@ -1,0 +1,1829 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OKX 实盘模拟量化终端 · BTC &amp; 现货黄金 (支持杠杆)</title>
+<style>
+  :root {
+    --bg: #080b10;
+    --bg2: #0d121a;
+    --panel: #111722;
+    --border: #1e293b;
+    --border-hi: #334155;
+    --text: #f1f5f9;
+    --muted: #8b9bb4;
+    --green: #00d084;
+    --green-dim: rgba(0, 208, 132, 0.14);
+    --red: #ff4d6a;
+    --red-dim: rgba(255, 77, 106, 0.14);
+    --blue: #3b82f6;
+    --blue-dim: rgba(59, 130, 246, 0.16);
+    --gold: #f5b942;
+    --gold-dim: rgba(245, 185, 66, 0.15);
+    --purple: #a78bfa;
+    --topbar-bg: linear-gradient(180deg, #131a27 0%, #0f1520 100%);
+    --card-grad: linear-gradient(145deg, #131b28 0%, #0f1520 100%);
+    --chart-bg: #0a0f17;
+    --legend-bg: rgba(9, 14, 24, 0.92);
+    --legend-border: rgba(148, 163, 184, 0.28);
+    --legend-lbl: #cbd5e1;
+    --legend-val: #ffffff;
+    --est-bg: rgba(255, 255, 255, 0.025);
+  }
+  html[data-theme="light"] {
+    --bg: #eef2f7;
+    --bg2: #f1f5f9;
+    --panel: #ffffff;
+    --border: #d8e1ec;
+    --border-hi: #94a3b8;
+    --text: #0f172a;
+    --muted: #475569;
+    --green: #059669;
+    --green-dim: rgba(5, 150, 105, 0.12);
+    --red: #dc2626;
+    --red-dim: rgba(220, 38, 38, 0.11);
+    --blue: #2563eb;
+    --blue-dim: rgba(37, 99, 235, 0.12);
+    --gold: #b45309;
+    --gold-dim: rgba(217, 119, 6, 0.12);
+    --purple: #7c3aed;
+    --topbar-bg: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    --card-grad: linear-gradient(145deg, #ffffff 0%, #f8fafc 100%);
+    --chart-bg: #ffffff;
+    --legend-bg: rgba(255, 255, 255, 0.94);
+    --legend-border: rgba(148, 163, 184, 0.45);
+    --legend-lbl: #475569;
+    --legend-val: #0f172a;
+    --est-bg: #f8fafc;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    font-size: 13px;
+    line-height: 1.42;
+    user-select: none;
+    overflow-x: hidden;
+  }
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: var(--bg2); }
+  ::-webkit-scrollbar-thumb { background: #293548; border-radius: 3px; }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 18px;
+    background: var(--topbar-bg);
+    border-bottom: 1px solid var(--border);
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 11px; }
+  .logo-box {
+    width: 32px; height: 32px; border-radius: 8px;
+    background: linear-gradient(135deg, #3b82f6 0%, #00d084 100%);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 15px; color: #061018;
+  }
+  .brand-title { font-weight: 700; font-size: 15px; }
+  .brand-sub { font-size: 11px; color: var(--muted); }
+  .live-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: var(--green-dim); color: var(--green);
+    border: 1px solid rgba(0, 208, 132, 0.3);
+  }
+  .live-pill.warn { background: var(--gold-dim); color: var(--gold); border-color: rgba(245, 185, 66, 0.35); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  .account-strip { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .metric { display: flex; flex-direction: column; }
+  .metric .lbl { font-size: 11px; color: var(--muted); }
+  .metric .val { font-size: 15px; font-weight: 700; font-family: Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .up { color: var(--red) !important; }
+  .down { color: var(--green) !important; }
+
+  .ticker-row {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 10px 18px 0;
+  }
+  .ticker-card {
+    background: var(--card-grad);
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px 16px; cursor: pointer; transition: all 0.15s;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .ticker-card:hover { border-color: var(--border-hi); }
+  .ticker-card.active { border-color: var(--blue); box-shadow: 0 0 0 1px rgba(59,130,246,0.35); }
+  .ticker-card.gold-card.active { border-color: var(--gold); box-shadow: 0 0 0 1px rgba(245,185,66,0.35); }
+  .coin-head { display: flex; align-items: center; gap: 10px; }
+  .coin-icon {
+    width: 34px; height: 34px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 15px;
+  }
+  .coin-icon.btc { background: linear-gradient(135deg, #f7931a, #d97706); color: #fff; }
+  .coin-icon.gold { background: linear-gradient(135deg, #fbbf24, #b45309); color: #1c1304; }
+  .sym-name { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+  .sym-tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: rgba(255,255,255,0.06); color: var(--muted); font-weight: 500; }
+  .sym-tag.gold { background: var(--gold-dim); color: var(--gold); }
+  .sym-sub { font-size: 11px; color: var(--muted); margin-top: 3px; font-family: Consolas, monospace; }
+  .ticker-right { text-align: right; }
+  .ticker-price { font-size: 23px; font-weight: 800; font-family: Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .ticker-chg { display: inline-block; margin-top: 2px; padding: 1px 7px; border-radius: 4px; font-size: 11.5px; font-weight: 700; font-family: Consolas, monospace; }
+  .ticker-chg.up { background: var(--red-dim); color: var(--red); }
+  .ticker-chg.down { background: var(--green-dim); color: var(--green); }
+
+  /* 三栏主工作区：K线 + 实时盘口/逐笔成交 + 杠杆下单/策略 */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 258px 342px;
+    gap: 12px;
+    padding: 12px 18px 18px;
+    align-items: start;
+  }
+  .left-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 14px; border-bottom: 1px solid var(--border);
+    background: rgba(148,163,184,0.05); font-weight: 600; gap: 8px; flex-wrap: wrap;
+  }
+  .card-head.collapsible { cursor: pointer; user-select: none; }
+  .card-head.collapsible:hover { background: rgba(148,163,184,0.1); }
+  .card-title-wrap { display: inline-flex; align-items: center; gap: 6px; }
+  .fold-arrow {
+    display: inline-block; width: 14px; text-align: center; font-size: 12px;
+    color: var(--muted); transition: transform 0.18s ease;
+  }
+  .card.collapsed .fold-arrow { transform: rotate(-90deg); }
+  .card.collapsed .panel-body { display: none; }
+  .card.collapsed .card-head { border-bottom-color: transparent; }
+  .toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tf-group { display: flex; background: var(--bg2); border: 1px solid var(--border); border-radius: 6px; padding: 2px; gap: 2px; }
+  .tf-btn { background: transparent; border: none; color: var(--muted); padding: 3px 8px; border-radius: 4px; cursor: pointer; font-size: 11.5px; font-weight: 600; }
+  .tf-btn.active { background: var(--blue); color: #fff; }
+  .ind-btn { background: var(--bg2); border: 1px solid var(--border); color: var(--muted); padding: 3px 8px; border-radius: 5px; cursor: pointer; font-size: 11px; font-weight: 600; }
+  .ind-btn.active { border-color: var(--purple); color: var(--purple); background: rgba(167,139,250,0.12); }
+
+  .chart-wrap { position: relative; height: 430px; width: 100%; padding: 6px; background: var(--chart-bg); }
+  canvas#kline { width: 100%; height: 100%; display: block; cursor: crosshair; }
+  .chart-legend {
+    position: absolute; top: 8px; left: 10px; font-size: 12px; color: var(--text);
+    pointer-events: none; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+    background: var(--legend-bg); border: 1px solid var(--legend-border);
+    padding: 5px 11px; border-radius: 6px; font-family: Consolas, "Microsoft YaHei UI", monospace;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+  }
+  .chart-legend .kl-lbl { color: var(--legend-lbl); margin-right: 2px; }
+  .chart-legend .kl-val { color: var(--legend-val); font-weight: 700; }
+
+  /* 中间栏：实时 5 档盘口 + 逐笔成交 */
+  .mid-col { display: flex; flex-direction: column; gap: 12px; }
+  .book-table { padding: 6px 10px; font-family: Consolas, monospace; font-size: 12px; }
+  .book-hdr { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; padding: 2px 2px 5px; font-family: "Segoe UI", sans-serif; }
+  .book-row {
+    position: relative; display: flex; justify-content: space-between;
+    padding: 2.5px 4px; margin: 1px 0; border-radius: 3px; overflow: hidden;
+  }
+  .book-bar { position: absolute; top: 0; right: 0; bottom: 0; opacity: 0.16; pointer-events: none; }
+  .book-bar.ask { background: var(--green); }
+  .book-bar.bid { background: var(--red); }
+  .book-mid {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 4px; margin: 4px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  }
+  .book-mid-px { font-size: 16px; font-weight: 800; }
+  .book-spread { font-size: 10.5px; color: var(--muted); }
+
+  .ticks-list {
+    height: 222px; overflow-y: auto; padding: 4px 10px 8px;
+    font-family: Consolas, monospace; font-size: 11.5px;
+  }
+  .tick-row {
+    display: grid; grid-template-columns: 1fr 1fr 62px;
+    padding: 2.5px 2px; border-bottom: 1px dashed rgba(255,255,255,0.03);
+  }
+  .tick-row .tm { text-align: right; color: var(--muted); font-size: 11px; }
+  .tick-row .sz { text-align: right; color: var(--text); }
+
+  /* 右侧栏：杠杆下单 + 策略 */
+  .side-col { display: flex; flex-direction: column; gap: 12px; }
+  .panel-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 9px; }
+  .side-tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--bg2); border-radius: 7px; padding: 3px; border: 1px solid var(--border); }
+  .side-tab { padding: 7px; border-radius: 5px; border: none; background: transparent; color: var(--muted); font-weight: 700; cursor: pointer; font-size: 13px; }
+  .side-tab.active.buy { background: var(--red); color: #fff; }
+  .side-tab.active.sell { background: var(--green); color: #04180f; }
+
+  .lev-row { display: flex; gap: 4px; flex-wrap: wrap; }
+  .lev-btn {
+    flex: 1; min-width: 38px; padding: 4px 0; border-radius: 5px;
+    background: var(--bg2); border: 1px solid var(--border);
+    color: var(--muted); font-weight: 700; font-size: 11.5px; cursor: pointer;
+    font-family: Consolas, monospace;
+  }
+  .lev-btn.active { background: var(--gold-dim); border-color: var(--gold); color: var(--gold); }
+
+  label.fld { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); }
+  input, select {
+    background: var(--bg2); border: 1px solid var(--border); color: var(--text);
+    padding: 7px 10px; border-radius: 6px; font-size: 13px; font-family: Consolas, monospace; outline: none; width: 100%;
+  }
+  select { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+  input:focus, select:focus { border-color: var(--blue); }
+
+  .pct-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .pct-btn { background: var(--bg2); border: 1px solid var(--border); color: var(--muted); padding: 5px 0; border-radius: 5px; cursor: pointer; font-size: 11px; font-weight: 600; }
+  .pct-btn:hover { color: var(--text); border-color: var(--blue); }
+
+  .est-box {
+    background: var(--est-bg); border: 1px solid var(--border); border-radius: 6px;
+    padding: 7px 10px; font-size: 11.5px; color: var(--muted);
+    display: flex; flex-direction: column; gap: 3px; font-family: Consolas, monospace;
+  }
+  .est-row { display: flex; justify-content: space-between; }
+
+  .btn { padding: 9px 12px; border-radius: 7px; border: none; font-weight: 700; cursor: pointer; font-size: 13px; }
+  .btn:hover { filter: brightness(1.08); }
+  .btn-buy { background: linear-gradient(135deg, #ff4d6a, #e11d48); color: #fff; }
+  .btn-sell { background: linear-gradient(135deg, #00d084, #059669); color: #031910; }
+  .btn-primary { background: linear-gradient(135deg, #3b82f6, #2563eb); color: #fff; }
+  .btn-ghost { background: var(--bg2); color: var(--text); border: 1px solid var(--border); font-weight: 600; padding: 5px 10px; font-size: 12px; }
+  .btn-ghost:hover { border-color: var(--blue); }
+  .hint { font-size: 11px; color: var(--muted); line-height: 1.45; }
+
+  .dir-tag { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700; }
+  .dir-tag.long { background: var(--red-dim); color: var(--red); }
+  .dir-tag.short { background: var(--green-dim); color: var(--green); }
+
+  .bottom-wrap { padding: 0 18px 18px; }
+  .tab-bar { display: flex; gap: 4px; }
+  .tab-btn { background: transparent; border: none; color: var(--muted); padding: 5px 12px; cursor: pointer; font-weight: 600; font-size: 13px; border-bottom: 2px solid transparent; }
+  .tab-btn.active { color: var(--text); border-bottom-color: var(--blue); }
+
+  table { width: 100%; border-collapse: collapse; font-family: Consolas, monospace; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
+  th { color: var(--muted); font-weight: 600; font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; background: rgba(255,255,255,0.015); }
+  .empty { padding: 22px; text-align: center; color: var(--muted); }
+  .log-list { max-height: 200px; overflow-y: auto; padding: 8px 14px; font-family: Consolas, monospace; font-size: 11.5px; }
+  .log-row { padding: 3px 0; border-bottom: 1px dashed rgba(255,255,255,0.05); }
+  .log-ts { color: var(--muted); margin-right: 8px; }
+  .log-lvl { font-weight: 700; margin-right: 8px; }
+  .log-lvl.TRADE { color: var(--green); }
+  .log-lvl.WARN { color: var(--gold); }
+  .log-lvl.INFO { color: var(--blue); }
+
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; background: #1e293b; color: #fff;
+    padding: 10px 16px; border-radius: 7px; border: 1px solid var(--border-hi);
+    box-shadow: 0 10px 28px rgba(0,0,0,0.55); opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 99; font-weight: 600;
+  }
+  .toast.show { opacity: 1; }
+  @media (max-width: 1180px) { .main-grid { grid-template-columns: 1fr 260px; } .side-col { grid-column: span 2; display: grid; grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    <div class="logo-box">Q</div>
+    <div>
+      <div class="brand-title">OKX 现货黄金永续合约模拟量化终端</div>
+      <div class="brand-sub">XAU-USDT-SWAP 实时盘口 · 逐笔成交 · 1x~100x 全仓/逐仓模拟</div>
+    </div>
+    <span id="connBadge" class="live-pill warn"><span class="dot"></span><span>连接实盘中</span></span>
+    <div class="tf-group" style="margin-left:4px;">
+      <button id="tmLocalBtn" class="tf-btn active" onclick="setTradeMode('local')">本地100U模拟</button>
+      <button id="tmOkxBtn" class="tf-btn" onclick="setTradeMode('okx_demo')">欧易官方模拟盘</button>
+    </div>
+  </div>
+  <div class="account-strip">
+    <div class="metric"><span class="lbl">模拟总权益 (USDT)</span><span id="mEquity" class="val">--</span></div>
+    <div class="metric"><span class="lbl">可用保证金</span><span id="mUsdt" class="val">--</span></div>
+    <div class="metric"><span class="lbl">已用保证金</span><span id="mMargin" class="val">--</span></div>
+    <div class="metric"><span class="lbl">浮动盈亏</span><span id="mUpnl" class="val">--</span></div>
+    <div class="metric"><span class="lbl">累计收益</span><span id="mReturn" class="val">--</span></div>
+    <button id="resetOrSyncBtn" class="btn btn-ghost" onclick="onResetOrSyncClick()">重置资金</button>
+    <button id="themeToggleBtn" class="btn btn-ghost" onclick="toggleTheme()">☀️ 浅色</button>
+  </div>
+</div>
+
+<div class="ticker-row" style="grid-template-columns:1fr;">
+  <!-- 比特币 tab 暂时隐藏，专注 XAU-USDT-SWAP 现货黄金永续合约 -->
+  <div id="card-XAU-USDT-SWAP" class="ticker-card gold-card active" onclick="selectSymbol('XAU-USDT-SWAP')">
+    <div class="coin-head">
+      <div class="coin-icon gold">Au</div>
+      <div>
+        <div class="sym-name">XAU-USDT-SWAP <span class="sym-tag gold">现货黄金永续合约 · 最高100x</span></div>
+        <div id="sub-XAU-USDT-SWAP" class="sym-sub">卖一: -- &nbsp;|&nbsp; 买一: --</div>
+      </div>
+    </div>
+    <div class="ticker-right">
+      <div id="px-XAU-USDT-SWAP" class="ticker-price">--</div>
+      <div id="chg-XAU-USDT-SWAP" class="ticker-chg">--</div>
+    </div>
+  </div>
+</div>
+
+<div class="main-grid">
+  <!-- 左栏：K 线 + 紧贴其下的持仓/挂单/详单/日志列表 -->
+  <div class="left-col">
+    <div class="card">
+      <div class="card-head">
+        <span id="chartTitle">XAU-USDT-SWAP 现货黄金永续 · 实盘 K 线</span>
+        <div class="toolbar-right">
+          <button id="btnBoll" class="ind-btn" onclick="toggleBoll()">BOLL</button>
+          <div class="tf-group">
+            <button class="tf-btn" data-bar="1m" onclick="selectBar('1m')">1分</button>
+            <button class="tf-btn" data-bar="5m" onclick="selectBar('5m')">5分</button>
+            <button class="tf-btn active" data-bar="15m" onclick="selectBar('15m')">15分</button>
+            <button class="tf-btn" data-bar="1H" onclick="selectBar('1H')">1时</button>
+            <button class="tf-btn" data-bar="4H" onclick="selectBar('4H')">4时</button>
+            <button class="tf-btn" data-bar="1D" onclick="selectBar('1D')">日线</button>
+          </div>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <div id="chartLegend" class="chart-legend">正在加载 OKX 实盘 K 线...</div>
+        <canvas id="kline"></canvas>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="tab-bar">
+          <button id="btPos" class="tab-btn active" onclick="switchBottomTab('pos')">当前持仓</button>
+          <button id="btOrders" class="tab-btn" onclick="switchBottomTab('orders')">当前挂单 <span id="ordCntBadge" style="color:var(--gold)"></span></button>
+          <button id="btTrades" class="tab-btn" onclick="switchBottomTab('trades')">每笔交易详单 <span id="trCntBadge" style="color:var(--muted)"></span></button>
+          <button id="btLogs" class="tab-btn" onclick="switchBottomTab('logs')">运行日志</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span id="feeInfo" class="hint" style="font-family:Consolas,monospace;">已实现净盈亏: 0.00U | 手续费: 0.00U</span>
+          <button class="btn btn-ghost" onclick="exportTradesCsv()">导出详单 CSV</button>
+          <button class="btn btn-ghost" style="color:var(--red);border-color:rgba(255,77,106,0.35);" onclick="clearTrades()">清空详单</button>
+        </div>
+      </div>
+      <div id="panePos" style="overflow-x:auto;"></div>
+      <div id="paneOrders" style="display:none;overflow-x:auto;"></div>
+      <div id="paneTrades" style="display:none;overflow-x:auto;"></div>
+      <div id="paneLogs" style="display:none;" class="log-list"></div>
+    </div>
+  </div>
+
+  <!-- 中栏：实时 5 档买卖盘口 + 逐笔成交 -->
+  <div class="mid-col">
+    <div class="card">
+      <div class="card-head">
+        <span>实时买卖盘口 (5档)</span>
+        <span id="bookSymTag" style="font-size:11px;color:var(--muted);">XAU-USDT-SWAP</span>
+      </div>
+      <div class="book-table">
+        <div class="book-hdr"><span>价格 (USDT)</span><span>挂单量</span></div>
+        <div id="asksBox"></div>
+        <div class="book-mid">
+          <span id="bookMidPx" class="book-mid-px">--</span>
+          <span id="bookSpread" class="book-spread">价差 --</span>
+        </div>
+        <div id="bidsBox"></div>
+      </div>
+    </div>
+
+    <div class="card" style="flex:1;">
+      <div class="card-head">
+        <span>实时逐笔成交</span>
+        <span style="font-size:11px;color:var(--muted);">每秒实盘推送</span>
+      </div>
+      <div class="book-hdr" style="padding:6px 12px 2px;"><span>成交价</span><span>数量 / 时间</span></div>
+      <div id="ticksBox" class="ticks-list"></div>
+    </div>
+  </div>
+
+  <!-- 右栏：多空杠杆下单 + 策略（均支持点击标题箭头收起/展开） -->
+  <div class="side-col">
+    <div id="cardOrder" class="card">
+      <div class="card-head collapsible" onclick="toggleCardFold('cardOrder')">
+        <span class="card-title-wrap"><span class="fold-arrow">▾</span><span>杠杆模拟下单 (对齐欧易)</span></span>
+        <span id="orderSymTag" style="color:var(--gold);font-family:Consolas,monospace;">XAU-USDT-SWAP</span>
+      </div>
+      <div class="panel-body">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <button id="modeCrossBtn" class="lev-btn active" onclick="setMarginMode('cross')">全仓动态保证金 (Cross)</button>
+          <button id="modeIsoBtn" class="lev-btn" onclick="setMarginMode('isolated')">逐仓保证金 (Isolated)</button>
+        </div>
+        <div class="side-tabs">
+          <button id="tabLong" class="side-tab active buy" onclick="setDirection('long')">做多 (看涨)</button>
+          <button id="tabShort" class="side-tab sell" onclick="setDirection('short')">做空 (看跌)</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <button id="ordLimit" class="lev-btn active" onclick="setOrderType('limit')">限价挂单 (0滑点 0.02%)</button>
+          <button id="ordMarket" class="lev-btn" onclick="setOrderType('market')">市价吃单 (0.05%)</button>
+        </div>
+        <label class="fld">
+          <span>杠杆倍数：<b id="levDisp" style="color:var(--gold)">20x</b></span>
+          <div class="lev-row">
+            <button class="lev-btn" data-lev="1" onclick="setLeverage(1)">1x</button>
+            <button class="lev-btn" data-lev="5" onclick="setLeverage(5)">5x</button>
+            <button class="lev-btn" data-lev="10" onclick="setLeverage(10)">10x</button>
+            <button class="lev-btn active" data-lev="20" onclick="setLeverage(20)">20x</button>
+            <button class="lev-btn" data-lev="30" onclick="setLeverage(30)">30x</button>
+            <button class="lev-btn" data-lev="50" onclick="setLeverage(50)">50x</button>
+            <button class="lev-btn" data-lev="100" onclick="setLeverage(100)">100x</button>
+          </div>
+        </label>
+        <label class="fld">
+          <span id="execPxLabel">限价挂单价 (默认买一 · 0滑点)</span>
+          <input id="livePxInput" type="number" step="any" placeholder="输入挂单价" oninput="updateOrderPreview()" />
+        </label>
+        <label class="fld">
+          <span>投入保证金 (USDT，适配100U本金)</span>
+          <input id="orderMargin" type="number" step="any" value="20" oninput="updateOrderPreview()" />
+        </label>
+        <div class="pct-row">
+          <button class="pct-btn" onclick="fillPct(0.1)">10%</button>
+          <button class="pct-btn" onclick="fillPct(0.2)">20%</button>
+          <button class="pct-btn" onclick="fillPct(0.5)">50%</button>
+          <button class="pct-btn" onclick="fillPct(1)">全仓</button>
+        </div>
+        <div class="est-box">
+          <div class="est-row"><span>名义仓位价值</span><span id="estNotional">--</span></div>
+          <div class="est-row"><span>开仓数量</span><span id="estQty">--</span></div>
+          <div class="est-row"><span>预估强平价</span><span id="estLiq" style="color:var(--gold)">--</span></div>
+          <div class="est-row"><span id="estFeeLbl">预估手续费 (0.02% Maker)</span><span id="estFee">--</span></div>
+        </div>
+        <button id="submitOrderBtn" class="btn btn-buy" onclick="submitOrder()">20x 限价开多 XAUT-USDT</button>
+      </div>
+    </div>
+
+    <div id="cardStrat" class="card">
+      <div class="card-head collapsible" onclick="toggleCardFold('cardStrat')">
+        <span class="card-title-wrap"><span class="fold-arrow">▾</span><span>量化策略引擎</span></span>
+        <span id="stratStateTag" class="live-pill warn"><span class="dot"></span><span>待机中</span></span>
+      </div>
+      <div class="panel-body">
+        <label class="fld">
+          <span style="display:flex;justify-content:space-between;align-items:center;">
+            <span>选择策略</span>
+            <button id="aiCopyStratBtn" class="btn btn-ghost" style="padding:2px 8px;font-size:11px;color:var(--gold);border-color:rgba(245,185,66,0.4);" onclick="aiRefreshAndCopyStrategy()">✨ AI刷新抄最新策略</button>
+          </span>
+          <select id="stratSelect" onchange="onStrategySelectChange()"></select>
+        </label>
+        <div id="stratDesc" class="hint"></div>
+        <div id="stratCopyBox" style="display:none;gap:7px;grid-template-columns:1fr;">
+          <label class="fld">
+            <span>选择跟单真人带单员（每5秒免费同步 · 0 Token）</span>
+            <select id="stratTraderSel" onchange="onCopyTraderSelect()"></select>
+          </label>
+        </div>
+        <div id="stratCustomModeBox" style="display:none;gap:7px;grid-template-columns:1fr 1fr;">
+          <label class="fld">
+            <span>自定义子模式</span>
+            <select id="stratCustomMode" onchange="onCustomModeChange()">
+              <option value="grid">智能合约网格 (0.02%低买高卖)</option>
+              <option value="scalp">顺势波段回踩 (15m+1m)</option>
+            </select>
+          </label>
+          <label class="fld" id="stratGridStepWrap"><span>网格间距(USDT)</span><input id="stratGridStep" type="number" step="0.5" min="1.5" max="50" value="4.0" /></label>
+        </div>
+        <div id="stratParamBox" style="display:none;gap:7px;grid-template-columns:1fr 1fr;">
+          <label class="fld">
+            <span>动态仓位比例(%) <b id="stratDynHint" style="color:var(--gold)"></b></span>
+            <input id="stratMarginPct" type="number" min="1" max="100" value="40" oninput="updateStratDynHint()" />
+          </label>
+          <label class="fld"><span>策略杠杆(x)</span><input id="stratLev" type="number" value="20" min="1" max="100" oninput="updateStratDynHint()" /></label>
+        </div>
+        <div id="stratSltpBox" style="display:none;gap:7px;grid-template-columns:1fr 1fr 1.2fr;">
+          <label class="fld"><span>止损 (%)</span><input id="stratSl" type="number" step="0.1" value="1.2" /></label>
+          <label class="fld"><span>止盈 (%)</span><input id="stratTp" type="number" step="0.1" value="1.5" /></label>
+          <label class="fld">
+            <span>止盈止损口径</span>
+            <select id="stratPctMode">
+              <option value="capital">按账户总本金%(扣全费)</option>
+              <option value="roe">按单笔保证金ROE%</option>
+              <option value="price">按价格涨跌%</option>
+            </select>
+          </label>
+        </div>
+        <div id="stratScalpBox" style="display:none;gap:7px;grid-template-columns:1fr 1fr;">
+          <label class="fld"><span>时间止损(秒, 0=关闭)</span><input id="stratMaxHold" type="number" min="0" max="3600" value="0" /></label>
+          <label class="fld"><span>平仓冷静期(秒)</span><input id="stratCooldown" type="number" min="3" max="300" value="10" /></label>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button class="btn btn-primary" onclick="startStrategy()">启动策略</button>
+          <button class="btn btn-ghost" onclick="stopStrategy()">停止策略</button>
+        </div>
+        <div id="stratSignal" class="hint" style="color:var(--text);">待启动</div>
+      </div>
+    </div>
+
+    <div id="cardAi" class="card">
+      <div class="card-head collapsible" onclick="toggleCardFold('cardAi')">
+        <span class="card-title-wrap"><span class="fold-arrow">▾</span><span>Gemini AI 量化分析</span></span>
+        <button id="aiToggleBtn" class="live-pill" style="cursor:pointer;" onclick="event.stopPropagation(); toggleAiSwitch()">
+          <span class="dot"></span><span id="aiToggleTxt">AI 已开启</span>
+        </button>
+      </div>
+      <div class="panel-body">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--muted);">
+          <label style="display:flex;align-items:center;gap:5px;cursor:pointer;color:var(--text);">
+            <input id="aiGateChk" type="checkbox" checked onchange="saveAiOptions()" style="width:auto;" />
+            <span>AI 方向过滤 + 反转自动撤退(保本金)</span>
+          </label>
+          <span id="aiKeyMask" style="font-family:Consolas,monospace;font-size:10px;">Key: 已配置</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1.3fr 0.7fr auto;gap:6px;align-items:end;">
+          <label class="fld">
+            <span>Gemini 模型</span>
+            <select id="aiModelSel" onchange="saveAiOptions()">
+              <option value="gemini-4-neon">gemini-4-neon (Gemini 4 均衡·2.2s)</option>
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen (Gemini 4 极速·1.4s)</option>
+              <option value="gemini-4-carbon">gemini-4-carbon (Gemini 4 深度推理·最强)</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash (3.8 旗舰Flash)</option>
+              <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview (3.1 Pro)</option>
+              <option value="gemini-pro-latest">gemini-pro-latest (Pro最新版)</option>
+              <option value="gemini-3.5-flash">gemini-3.5-flash (3.5 均衡)</option>
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (3.5 省费)</option>
+              <option value="gemini-flash-latest">gemini-flash-latest (Flash最新版)</option>
+            </select>
+          </label>
+          <label class="fld">
+            <span>间隔(秒)</span>
+            <input id="aiIntervalInput" type="number" min="20" max="600" value="60" onchange="saveAiOptions()" />
+          </label>
+          <button id="aiNowBtn" class="btn btn-primary" style="padding:7px 10px;" onclick="triggerAiNow()">立即分析</button>
+        </div>
+        <div id="aiVerdictBox" class="est-box" style="gap:5px;">
+          <div class="est-row"><span>AI 研判方向</span><span id="aiBiasVal" style="font-weight:700;">等待分析...</span></div>
+          <div class="est-row"><span>市场状态 / 支撑阻力</span><span id="aiRegimeVal" style="color:var(--gold);">--</span></div>
+          <div id="aiAdviceTxt" style="font-size:11px;color:var(--text);line-height:1.45;">空闲时不自动调用，仅在启动策略或有持仓时自动分析；点「立即分析」仅单次研判。</div>
+          <div id="aiMetaTxt" style="font-size:10px;color:var(--muted);"></div>
+          <div style="margin-top:4px;padding-top:5px;border-top:1px dashed rgba(255,255,255,0.08);">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;margin-bottom:4px;">
+              <span style="color:var(--muted);">Token 已用 / 总量预算</span>
+              <span id="aiTokenTxt" style="color:var(--text);font-weight:700;">0 / 1,000,000 (0.0%)</span>
+            </div>
+            <div style="height:5px;background:rgba(255,255,255,0.08);border-radius:3px;overflow:hidden;margin-bottom:5px;">
+              <div id="aiTokenBar" style="height:100%;width:0%;background:linear-gradient(90deg,#3b82f6,#f5b942);transition:width 0.3s;"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10px;color:var(--muted);">
+              <span id="aiTokenDetail">本次: 0 | 输入: 0 / 输出: 0</span>
+              <span style="display:flex;gap:6px;">
+                <a href="javascript:void(0)" onclick="editAiBudget()" style="color:var(--blue);text-decoration:none;">设总量</a>
+                <a href="javascript:void(0)" onclick="resetAiTokens()" style="color:var(--muted);text-decoration:none;">清零</a>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="cardIntel" class="card">
+      <div class="card-head collapsible" onclick="toggleCardFold('cardIntel')">
+        <span class="card-title-wrap"><span class="fold-arrow">▾</span><span>欧易策略广场 &amp; 带单风向标</span></span>
+        <button id="intelRefBtn" class="btn btn-ghost" style="padding:3px 8px;font-size:11px;" onclick="event.stopPropagation(); refreshOkxIntel()">刷新榜单</button>
+      </div>
+      <div class="panel-body" style="gap:7px;">
+        <div class="est-box" style="gap:4px;">
+          <div class="est-row"><span>欧易 AI 黄金网格 7日年化</span><span id="intelGridApy" style="color:var(--gold);font-weight:700;">加载中...</span></div>
+          <div id="intelGridRange" style="font-size:10.5px;color:var(--muted);">区间: --</div>
+        </div>
+        <div class="est-box" style="gap:4px;">
+          <div class="est-row"><span>头部带单员 XAU 实盘</span><span id="intelConsensus" style="font-weight:700;">加载中...</span></div>
+          <div id="intelTradersList" style="font-size:10.5px;color:var(--muted);line-height:1.5;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+let currentSymbol = 'XAU-USDT-SWAP';
+let currentBar = '15m';
+let orderDir = 'long';
+let orderType = 'limit';
+let orderLev = 20;
+let userEditedLimitPx = false;
+let latestState = null;
+let allCandles = [];
+let visibleCount = 90;
+let showBoll = false;
+let hoverIdx = -1;
+
+// 浏览器直连 OKX WebSocket（自动走系统代理，实现 100ms 级盘口与逐笔成交实时推送！）
+const liveWs = {
+  connected: false,
+  tickers: {},
+  books: {},
+  trades: {},
+};
+
+const SYM_NAMES = { 'XAU-USDT-SWAP': '现货黄金永续' };
+
+function fmt(n, d = 2) {
+  if (n === null || n === undefined || !Number.isFinite(Number(n))) return '--';
+  return Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._toastT);
+  window._toastT = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function applyTheme(theme) {
+  const isLight = theme === 'light';
+  document.documentElement.setAttribute('data-theme', isLight ? 'light' : 'dark');
+  const btn = document.getElementById('themeToggleBtn');
+  if (btn) btn.textContent = isLight ? '🌙 深色' : '☀️ 浅色';
+  try { localStorage.setItem('okx_quant_theme', isLight ? 'light' : 'dark'); } catch (_) {}
+  if (typeof drawChart === 'function') drawChart();
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+  applyTheme(cur === 'light' ? 'dark' : 'light');
+}
+
+function toggleCardFold(cardId) {
+  const el = document.getElementById(cardId);
+  if (!el) return;
+  const collapsed = el.classList.toggle('collapsed');
+  try {
+    const saved = JSON.parse(localStorage.getItem('okx_quant_folds') || '{}');
+    saved[cardId] = collapsed;
+    localStorage.setItem('okx_quant_folds', JSON.stringify(saved));
+  } catch (_) {}
+}
+
+function restoreUiPrefs() {
+  try {
+    const t = localStorage.getItem('okx_quant_theme') || 'dark';
+    applyTheme(t);
+    const saved = JSON.parse(localStorage.getItem('okx_quant_folds') || '{}');
+    for (const [id, isFold] of Object.entries(saved)) {
+      if (isFold) document.getElementById(id)?.classList.add('collapsed');
+    }
+  } catch (_) {}
+}
+
+function connectBrowserWs() {
+  try {
+    const ws = new WebSocket('wss://ws.okx.com:8443/ws/v5/public');
+    let pingT = null;
+    ws.onopen = () => {
+      liveWs.connected = true;
+      updateConnBadge();
+      const args = [];
+      for (const s of ['XAU-USDT-SWAP']) {
+        args.push({ channel: 'tickers', instId: s });
+        args.push({ channel: 'books5', instId: s });
+        args.push({ channel: 'trades', instId: s });
+      }
+      ws.send(JSON.stringify({ op: 'subscribe', args }));
+      pingT = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 20000);
+    };
+    ws.onmessage = (ev) => {
+      if (!ev.data || ev.data === 'pong') return;
+      try {
+        const msg = JSON.parse(ev.data);
+        if (!msg || !msg.arg || !Array.isArray(msg.data)) return;
+        const ch = msg.arg.channel, sym = msg.arg.instId;
+        if (ch === 'tickers' && msg.data[0]) {
+          const d = msg.data[0];
+          const last = Number(d.last), open24h = Number(d.open24h) || last;
+          liveWs.tickers[sym] = {
+            instId: sym, last,
+            bidPx: Number(d.bidPx) || last,
+            askPx: Number(d.askPx) || last,
+            high24h: Number(d.high24h) || last,
+            low24h: Number(d.low24h) || last,
+            changePct: open24h > 0 ? ((last - open24h) / open24h) * 100 : 0,
+          };
+          renderTopTickers();
+          updateOrderPreview();
+        } else if (ch === 'books5' && msg.data[0]) {
+          const d = msg.data[0];
+          liveWs.books[sym] = {
+            asks: (d.asks || []).slice(0, 5).map((r) => [Number(r[0]), Number(r[1])]),
+            bids: (d.bids || []).slice(0, 5).map((r) => [Number(r[0]), Number(r[1])]),
+          };
+          if (sym === currentSymbol) renderOrderBook();
+          updateOrderPreview();
+        } else if (ch === 'trades') {
+          const arr = liveWs.trades[sym] || [];
+          for (const x of msg.data) {
+            arr.unshift({ px: Number(x.px), sz: Number(x.sz), side: x.side, ts: Number(x.ts) || Date.now() });
+          }
+          if (arr.length > 30) arr.length = 30;
+          liveWs.trades[sym] = arr;
+          if (sym === currentSymbol) renderTrades();
+        }
+      } catch (_) {}
+    };
+    ws.onclose = () => {
+      liveWs.connected = false;
+      clearInterval(pingT);
+      updateConnBadge();
+      setTimeout(connectBrowserWs, 3000);
+    };
+    ws.onerror = () => { liveWs.connected = false; };
+  } catch (_) {}
+}
+
+function getTicker(sym) {
+  return liveWs.tickers[sym] || (latestState && latestState.market.tickers[sym]) || null;
+}
+function getBook(sym) {
+  return liveWs.books[sym] || (latestState && latestState.market.books && latestState.market.books[sym]) || null;
+}
+function getTrades(sym) {
+  const wsList = liveWs.trades[sym];
+  if (wsList && wsList.length) return wsList;
+  return (latestState && latestState.market.trades && latestState.market.trades[sym]) || [];
+}
+
+function updateConnBadge() {
+  const badge = document.getElementById('connBadge');
+  if (liveWs.connected) {
+    badge.innerHTML = '<span class="dot"></span><span>OKX 毫秒级实盘推送 · WS</span>';
+    badge.className = 'live-pill';
+  } else if (latestState && latestState.market.lastUpdateMs > 0) {
+    badge.innerHTML = '<span class="dot"></span><span>OKX 实盘实时行情 · REST</span>';
+    badge.className = 'live-pill';
+  } else {
+    badge.innerHTML = '<span class="dot"></span><span>连接实盘中...</span>';
+    badge.className = 'live-pill warn';
+  }
+}
+
+function selectSymbol(sym) {
+  currentSymbol = sym;
+  document.querySelectorAll('.ticker-card').forEach((c) => c.classList.remove('active'));
+  document.getElementById('card-' + sym)?.classList.add('active');
+  document.getElementById('chartTitle').textContent = `${sym} ${SYM_NAMES[sym] || ''} · 实盘 K 线`;
+  document.getElementById('bookSymTag').textContent = sym;
+  document.getElementById('orderSymTag').textContent = sym;
+  document.getElementById('orderSymTag').style.color = 'var(--gold)';
+  renderOrderBook();
+  renderTrades();
+  updateOrderPreview();
+  loadCandles();
+}
+
+function selectBar(bar) {
+  currentBar = bar;
+  document.querySelectorAll('.tf-btn').forEach((b) => b.classList.toggle('active', b.dataset.bar === bar));
+  loadCandles();
+}
+
+function toggleBoll() {
+  showBoll = !showBoll;
+  document.getElementById('btnBoll').classList.toggle('active', showBoll);
+  drawChart();
+}
+
+function setDirection(dir) {
+  orderDir = dir;
+  userEditedLimitPx = false;
+  document.getElementById('tabLong').classList.toggle('active', dir === 'long');
+  document.getElementById('tabShort').classList.toggle('active', dir === 'short');
+  updateOrderPreview();
+}
+
+function setOrderType(tp) {
+  orderType = tp;
+  userEditedLimitPx = false;
+  document.getElementById('ordLimit').classList.toggle('active', tp === 'limit');
+  document.getElementById('ordMarket').classList.toggle('active', tp === 'market');
+  document.getElementById('livePxInput').readOnly = (tp === 'market');
+  updateOrderPreview();
+}
+
+function setLeverage(lev) {
+  orderLev = lev;
+  document.getElementById('levDisp').textContent = lev + 'x';
+  document.querySelectorAll('.lev-btn[data-lev]').forEach((b) => b.classList.toggle('active', Number(b.dataset.lev) === lev));
+  updateOrderPreview();
+}
+
+function fillPct(ratio) {
+  if (!latestState) return;
+  const avail = latestState.account.usdt;
+  const feeRate = orderType === 'limit' ? 0.0002 : 0.0005;
+  const maxSafe = avail / (1 + orderLev * feeRate + 1e-6);
+  const val = Math.min(maxSafe, avail * ratio);
+  document.getElementById('orderMargin').value = val.toFixed(2);
+  updateOrderPreview();
+}
+
+async function setTradeMode(mode) {
+  const res = await fetch('/api/trade-mode', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tradeMode: mode }),
+  });
+  const json = await res.json();
+  if (json.ok) {
+    if (mode === 'okx_demo' && json.account && json.account.acctLv === '1') {
+      showToast('已连上欧易模拟盘(5000U)！请在欧易网页模拟盘将账户模式改为「单币种保证金」以开启合约');
+    } else {
+      showToast(mode === 'okx_demo' ? '已切换为欧易官方模拟盘 (V5 API)' : '已切回本地 100U 模拟盘');
+    }
+    await loadState();
+  } else {
+    showToast('切换失败: ' + json.error);
+  }
+}
+
+async function setMarginMode(mode) {
+  const res = await fetch('/api/margin-mode', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ marginMode: mode }),
+  });
+  const json = await res.json();
+  if (json.ok) {
+    showToast(mode === 'cross' ? '已切换为全仓动态保证金 (欧易默认)' : '已切换为逐仓保证金');
+    await loadState();
+  }
+}
+
+function updateStratDynHint() {
+  if (!latestState) return;
+  const pct = Math.min(100, Math.max(1, Number(document.getElementById('stratMarginPct').value) || 40));
+  const lev = Math.min(100, Math.max(1, Number(document.getElementById('stratLev').value) || 20));
+  const avail = latestState.account.usdt;
+  const maxSafe = avail / (1 + lev * 0.0002 + 1e-6);
+  const est = Math.min(maxSafe, avail * (pct / 100));
+  const el = document.getElementById('stratDynHint');
+  if (el) el.textContent = `≈${est.toFixed(1)}U`;
+}
+
+function updateOrderPreview() {
+  const book = getBook(currentSymbol);
+  const tk = getTicker(currentSymbol);
+  const dec = currentSymbol.includes('XAU') ? 1 : 2;
+  const ask1 = (book && book.asks && book.asks[0]) ? book.asks[0][0] : (tk ? tk.askPx : 0);
+  const bid1 = (book && book.bids && book.bids[0]) ? book.bids[0][0] : (tk ? tk.bidPx : 0);
+
+  const pxInput = document.getElementById('livePxInput');
+  let refPx = tk ? tk.last : 0;
+  if (orderType === 'limit') {
+    refPx = orderDir === 'long' ? (bid1 || refPx) : (ask1 || refPx);
+    document.getElementById('execPxLabel').textContent = orderDir === 'long'
+      ? '限价挂单价 (默认买一 Bid1 · 0滑点 0.02%)'
+      : '限价挂单价 (默认卖一 Ask1 · 0滑点 0.02%)';
+    if (!userEditedLimitPx && refPx > 0) pxInput.value = refPx.toFixed(dec);
+    refPx = Number(pxInput.value) || refPx;
+  } else {
+    refPx = orderDir === 'long' ? (ask1 || refPx) : (bid1 || refPx);
+    document.getElementById('execPxLabel').textContent = orderDir === 'long'
+      ? '实盘卖一价 (Ask1 · 市价含5档滑点)'
+      : '实盘买一价 (Bid1 · 市价含5档滑点)';
+    if (refPx > 0) pxInput.value = refPx.toFixed(dec);
+  }
+
+  const btn = document.getElementById('submitOrderBtn');
+  btn.className = orderDir === 'long' ? 'btn btn-buy' : 'btn btn-sell';
+  btn.textContent = `${orderLev}x ${orderType === 'limit' ? '限价挂单' : '市价'}${orderDir === 'long' ? '开多' : '开空'} ${currentSymbol}`;
+
+  const margin = Number(document.getElementById('orderMargin').value);
+  const feeRate = orderType === 'limit' ? 0.0002 : 0.0005;
+  document.getElementById('estFeeLbl').textContent = orderType === 'limit' ? '预估手续费 (0.02% Maker)' : '预估手续费 (0.05% Taker)';
+  if (!refPx || !Number.isFinite(margin) || margin <= 0) {
+    document.getElementById('estNotional').textContent = '--';
+    document.getElementById('estQty').textContent = '--';
+    document.getElementById('estLiq').textContent = '--';
+    document.getElementById('estFee').textContent = '--';
+    return;
+  }
+
+  const notional = margin * orderLev;
+  const qty = notional / refPx;
+  const fee = notional * feeRate;
+  let liq = orderDir === 'long'
+    ? (orderLev <= 1 ? 0 : Math.max(0, refPx * (1 - 1 / orderLev + 0.005)))
+    : refPx * (1 + 1 / orderLev - 0.005);
+  document.getElementById('estNotional').textContent = fmt(notional, 2) + ' USDT';
+  document.getElementById('estQty').textContent = qty.toFixed(6);
+  document.getElementById('estLiq').textContent = liq > 0 ? fmt(liq, dec) : '无强平 (1x)';
+  document.getElementById('estFee').textContent = fmt(fee, 3) + ' USDT';
+}
+
+function renderTopTickers() {
+  for (const sym of ['XAU-USDT-SWAP']) {
+    const t = getTicker(sym);
+    const b = getBook(sym);
+    const dec = 1;
+    if (t) {
+      const pxEl = document.getElementById('px-' + sym);
+      const chgEl = document.getElementById('chg-' + sym);
+      if (!pxEl || !chgEl) continue;
+      pxEl.textContent = fmt(t.last, dec);
+      pxEl.className = 'ticker-price ' + (t.changePct >= 0 ? 'up' : 'down');
+      chgEl.textContent = `${t.changePct >= 0 ? '+' : ''}${fmt(t.changePct, 2)}%`;
+      chgEl.className = 'ticker-chg ' + (t.changePct >= 0 ? 'up' : 'down');
+      const ask1 = (b && b.asks && b.asks[0]) ? b.asks[0][0] : t.askPx;
+      const bid1 = (b && b.bids && b.bids[0]) ? b.bids[0][0] : t.bidPx;
+      const fr = latestState && latestState.market.fundingRates && latestState.market.fundingRates[sym];
+      const frTxt = fr ? `  |  资金费率: ${(fr.rate * 100).toFixed(4)}%/8h` : '';
+      document.getElementById('sub-' + sym).textContent = `卖一: ${fmt(ask1, dec)}  |  买一: ${fmt(bid1, dec)}${frTxt}`;
+    }
+  }
+}
+
+function renderOrderBook() {
+  const book = getBook(currentSymbol);
+  const tk = getTicker(currentSymbol);
+  const dec = currentSymbol.includes('XAU') ? 1 : 2;
+  const qtyDec = currentSymbol === 'BTC-USDT' ? 4 : 3;
+  if (!book || !book.asks || !book.bids) return;
+
+  const asks = book.asks.slice(0, 5).reverse(); // 卖5 -> 卖1
+  const bids = book.bids.slice(0, 5);           // 买1 -> 买5
+  let maxSz = 0;
+  for (const r of asks) if (r[1] > maxSz) maxSz = r[1];
+  for (const r of bids) if (r[1] > maxSz) maxSz = r[1];
+  if (maxSz <= 0) maxSz = 1;
+
+  document.getElementById('asksBox').innerHTML = asks.map((r) => {
+    const pct = Math.min(100, (r[1] / maxSz) * 100).toFixed(1);
+    return `<div class="book-row"><div class="book-bar ask" style="width:${pct}%"></div><span class="down">${fmt(r[0], dec)}</span><span>${r[1].toFixed(qtyDec)}</span></div>`;
+  }).join('');
+
+  document.getElementById('bidsBox').innerHTML = bids.map((r) => {
+    const pct = Math.min(100, (r[1] / maxSz) * 100).toFixed(1);
+    return `<div class="book-row"><div class="book-bar bid" style="width:${pct}%"></div><span class="up">${fmt(r[0], dec)}</span><span>${r[1].toFixed(qtyDec)}</span></div>`;
+  }).join('');
+
+  const last = tk ? tk.last : (bids[0] ? bids[0][0] : 0);
+  const midEl = document.getElementById('bookMidPx');
+  midEl.textContent = last ? fmt(last, dec) : '--';
+  midEl.className = 'book-mid-px ' + (tk && tk.changePct >= 0 ? 'up' : 'down');
+  if (book.asks[0] && book.bids[0]) {
+    const sp = book.asks[0][0] - book.bids[0][0];
+    document.getElementById('bookSpread').textContent = `价差 ${sp.toFixed(dec)}`;
+  }
+}
+
+function renderTrades() {
+  const list = getTrades(currentSymbol);
+  const dec = currentSymbol.includes('XAU') ? 1 : 2;
+  const qtyDec = currentSymbol === 'BTC-USDT' ? 4 : 3;
+  const box = document.getElementById('ticksBox');
+  if (!list.length) {
+    box.innerHTML = '<div class="empty" style="padding:14px;">等待逐笔成交...</div>';
+    return;
+  }
+  box.innerHTML = list.slice(0, 22).map((t) => {
+    const dt = new Date(t.ts);
+    const tm = `${String(dt.getHours()).padStart(2,'0')}:${String(dt.getMinutes()).padStart(2,'0')}:${String(dt.getSeconds()).padStart(2,'0')}`;
+    const cls = t.side === 'buy' ? 'up' : 'down';
+    return `<div class="tick-row"><span class="${cls}">${fmt(t.px, dec)}</span><span class="sz">${t.sz.toFixed(qtyDec)}</span><span class="tm">${tm}</span></div>`;
+  }).join('');
+}
+
+function switchBottomTab(tab) {
+  document.getElementById('btPos').classList.toggle('active', tab === 'pos');
+  document.getElementById('btOrders').classList.toggle('active', tab === 'orders');
+  document.getElementById('btTrades').classList.toggle('active', tab === 'trades');
+  document.getElementById('btLogs').classList.toggle('active', tab === 'logs');
+  document.getElementById('panePos').style.display = tab === 'pos' ? '' : 'none';
+  document.getElementById('paneOrders').style.display = tab === 'orders' ? '' : 'none';
+  document.getElementById('paneTrades').style.display = tab === 'trades' ? '' : 'none';
+  document.getElementById('paneLogs').style.display = tab === 'logs' ? '' : 'none';
+}
+
+function exportTradesCsv() {
+  window.open('/api/trades.csv', '_blank');
+}
+
+async function clearTrades() {
+  if (!confirm('确认清空全部历史交易详单与累计盈亏统计吗？（不会平掉当前持仓）')) return;
+  const res = await fetch('/api/clear-trades', { method: 'POST' });
+  const json = await res.json();
+  if (json.ok) {
+    showToast('历史交易详单已清空');
+    await loadState();
+  }
+}
+
+async function cancelLimitOrder(orderId) {
+  const res = await fetch('/api/cancel-order', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orderId }),
+  });
+  const json = await res.json();
+  if (json.ok) { showToast('已撤销挂单'); await loadState(); }
+}
+
+async function submitOrder() {
+  const margin = Number(document.getElementById('orderMargin').value);
+  if (!Number.isFinite(margin) || margin <= 0) return showToast('请输入有效保证金');
+  const limitPrice = Number(document.getElementById('livePxInput').value);
+  if (orderType === 'limit' && (!Number.isFinite(limitPrice) || limitPrice <= 0)) {
+    return showToast('请输入有效的限价价格');
+  }
+  try {
+    const res = await fetch('/api/order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ instId: currentSymbol, direction: orderDir, orderType, limitPrice, marginUsdt: margin, leverage: orderLev }),
+    });
+    const json = await res.json();
+    if (!json.ok) return showToast('下单失败: ' + json.error);
+    if (json.order) {
+      showToast(`限价挂单已提交: ${currentSymbol} @ ${json.order.limitPrice}`);
+    } else {
+      showToast(`${json.trade.action} ${currentSymbol} ${orderLev}x 成交 @ ${json.trade.price}`);
+    }
+    await loadState();
+  } catch (e) {
+    showToast('请求失败: ' + e.message);
+  }
+}
+
+async function closePosition(instId, direction) {
+  const res = await fetch('/api/close', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ instId, direction, ratio: 1 }),
+  });
+  const json = await res.json();
+  if (!json.ok) return showToast('平仓失败: ' + json.error);
+  const pnl = (json.trade.pnl >= 0 ? '+' : '') + fmt(json.trade.pnl, 3);
+  showToast(`已${json.trade.action} ${instId} @ ${json.trade.price} (净盈亏 ${pnl} U)`);
+  await loadState();
+}
+
+async function onResetOrSyncClick() {
+  if (latestState && latestState.tradeMode === 'okx_demo') {
+    const btn = document.getElementById('resetOrSyncBtn');
+    if (btn) btn.textContent = '同步中...';
+    try {
+      const res = await fetch('/api/trade-mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tradeMode: 'okx_demo' }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        showToast(`已同步欧易官方模拟盘余额：${fmt(json.account.usdt, 2)} USDT`);
+        await loadState();
+      }
+    } finally {
+      if (btn) btn.textContent = '刷新欧易余额';
+    }
+    return;
+  }
+  await resetAccount();
+}
+
+async function resetAccount() {
+  const input = prompt('请输入重置后的模拟初始资金（USDT，最低 10）：', '100');
+  if (!input) return;
+  const val = Number(input);
+  if (!Number.isFinite(val) || val < 10) return showToast('请输入 >= 10 的金额');
+  const res = await fetch('/api/reset', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ initialUsdt: val }),
+  });
+  const json = await res.json();
+  if (json.ok) {
+    showToast(`模拟账户已重置为 ${fmt(val, 2)} USDT`);
+    await loadState();
+  }
+}
+
+function onCustomModeChange() {
+  const cm = document.getElementById('stratCustomMode')?.value || 'grid';
+  const wrap = document.getElementById('stratGridStepWrap');
+  if (wrap) wrap.style.display = cm === 'grid' ? 'flex' : 'none';
+}
+
+function onCopyTraderSelect() {}
+
+function onStrategySelectChange() {
+  if (!latestState) return;
+  const id = document.getElementById('stratSelect').value;
+  const meta = latestState.strategy.strategies.find((s) => s.id === id);
+  document.getElementById('stratDesc').textContent = meta ? meta.desc : '';
+  document.getElementById('stratCopyBox').style.display = id === 'copy_trader' ? 'grid' : 'none';
+  document.getElementById('stratCustomModeBox').style.display = id === 'custom_strategy' ? 'grid' : 'none';
+  document.getElementById('stratParamBox').style.display = 'grid';
+  document.getElementById('stratSltpBox').style.display = 'grid';
+  document.getElementById('stratScalpBox').style.display = id === 'copy_trader' ? 'none' : 'grid';
+  if (meta && meta.defaultParams) {
+    if (meta.defaultParams.marginPct) document.getElementById('stratMarginPct').value = meta.defaultParams.marginPct;
+    if (meta.defaultParams.leverage) document.getElementById('stratLev').value = meta.defaultParams.leverage;
+    if (meta.defaultParams.stopLossPct) document.getElementById('stratSl').value = meta.defaultParams.stopLossPct;
+    if (meta.defaultParams.takeProfitPct) document.getElementById('stratTp').value = meta.defaultParams.takeProfitPct;
+    if (meta.defaultParams.pctMode) document.getElementById('stratPctMode').value = meta.defaultParams.pctMode;
+    if (meta.defaultParams.maxHoldSec !== undefined) document.getElementById('stratMaxHold').value = meta.defaultParams.maxHoldSec;
+    if (meta.defaultParams.cooldownSec !== undefined) document.getElementById('stratCooldown').value = meta.defaultParams.cooldownSec;
+    if (meta.defaultParams.gridStepUsd !== undefined) document.getElementById('stratGridStep').value = meta.defaultParams.gridStepUsd;
+    if (meta.defaultParams.customMode) document.getElementById('stratCustomMode').value = meta.defaultParams.customMode;
+  }
+  onCustomModeChange();
+  updateStratDynHint();
+}
+
+async function startStrategy() {
+  const strategyId = document.getElementById('stratSelect').value;
+  const marginPct = Math.min(100, Math.max(1, Number(document.getElementById('stratMarginPct').value) || 30));
+  const leverage = Math.min(100, Math.max(1, Number(document.getElementById('stratLev').value) || 20));
+  const stopLossPct = Number(document.getElementById('stratSl').value) || 3.0;
+  const takeProfitPct = Number(document.getElementById('stratTp').value) || 9.0;
+  const pctMode = document.getElementById('stratPctMode').value || 'capital';
+  const rawMaxHold = Number(document.getElementById('stratMaxHold').value);
+  const maxHoldSec = Number.isFinite(rawMaxHold) && rawMaxHold >= 0 ? rawMaxHold : 0;
+  const cooldownSec = Number(document.getElementById('stratCooldown').value) || 10;
+  const gridStepUsd = Number(document.getElementById('stratGridStep').value) || 4.0;
+  const customMode = document.getElementById('stratCustomMode')?.value || 'grid';
+  const traderSel = document.getElementById('stratTraderSel');
+  const traderCode = traderSel && traderSel.value ? traderSel.value : 'AUTO_TOP10';
+  const traderName = traderSel && traderSel.selectedOptions && traderSel.selectedOptions[0]
+    ? traderSel.selectedOptions[0].dataset.name || '前10名自动轮询'
+    : '前10名自动轮询';
+  const targetSym = 'XAU-USDT-SWAP';
+  if (currentSymbol !== targetSym) {
+    selectSymbol(targetSym);
+  }
+  const res = await fetch('/api/strategy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'start',
+      strategyId,
+      instId: targetSym,
+      params: { bar: '1m', marginPct, leverage, stopLossPct, takeProfitPct, pctMode, maxHoldSec, cooldownSec, gridStepUsd, customMode, traderCode, traderName },
+    }),
+  });
+  const json = await res.json();
+  if (json.ok) {
+    showToast(strategyId === 'manual' ? '已切回手动模拟模式' : `策略已启动 (${targetSym} ${leverage}x)`);
+    await loadState();
+  } else {
+    showToast('启动失败: ' + json.error);
+  }
+}
+
+async function aiRefreshAndCopyStrategy() {
+  const btn = document.getElementById('aiCopyStratBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'AI抓取中...'; }
+  try {
+    const res = await fetch('/api/ai/refresh-strategy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ instId: currentSymbol }),
+    });
+    const json = await res.json();
+    if (!json.ok) return showToast('AI 抓策略失败: ' + json.error);
+    const p = json.picked;
+    const sel = document.getElementById('stratSelect');
+    if (sel && p.strategyId) {
+      sel.value = p.strategyId;
+      onStrategySelectChange();
+    }
+    document.getElementById('stratMarginPct').value = p.marginPct;
+    document.getElementById('stratLev').value = p.leverage;
+    document.getElementById('stratSl').value = p.stopLossPct;
+    document.getElementById('stratTp').value = p.takeProfitPct;
+    document.getElementById('stratMaxHold').value = p.maxHoldSec || 0;
+    document.getElementById('stratCooldown').value = p.cooldownSec;
+    if (p.gridStepUsd) document.getElementById('stratGridStep').value = p.gridStepUsd;
+    document.getElementById('stratDesc').innerHTML =
+      `<span style="color:var(--gold);font-weight:700;">✨ AI已抄最新最优策略 (${p.model})：</span>${p.reason}`;
+    updateStratDynHint();
+    showToast(`AI 已自动填入最优策略参数（${p.leverage}x · 仓位${p.marginPct}%），点「启动策略」即可运行`);
+    await loadState();
+  } catch (e) {
+    showToast('请求失败: ' + e.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '✨ AI刷新抄最新策略'; }
+  }
+}
+
+async function stopStrategy() {
+  const res = await fetch('/api/strategy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'stop' }),
+  });
+  const json = await res.json();
+  if (json.ok) { showToast('策略已停止'); await loadState(); }
+}
+
+let aiUiInited = false;
+
+async function toggleAiSwitch() {
+  const cur = latestState && latestState.ai ? !!latestState.ai.enabled : true;
+  const next = !cur;
+  const res = await fetch('/api/ai/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: next }),
+  });
+  const json = await res.json();
+  if (json.ok) {
+    showToast(next ? 'Gemini AI 已开启' : 'Gemini AI 已关闭（切换为纯技术指标模式）');
+    await loadState();
+  }
+}
+
+async function saveAiOptions() {
+  const gateStrategy = document.getElementById('aiGateChk').checked;
+  const model = document.getElementById('aiModelSel').value;
+  const intervalSec = Number(document.getElementById('aiIntervalInput').value) || 60;
+  const res = await fetch('/api/ai/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ gateStrategy, model, intervalSec }),
+  });
+  const json = await res.json();
+  if (json.ok) {
+    showToast('AI 参数已保存');
+    await loadState();
+  }
+}
+
+async function triggerAiNow() {
+  const btn = document.getElementById('aiNowBtn');
+  btn.disabled = true;
+  btn.textContent = '分析中...';
+  try {
+    const res = await fetch('/api/ai/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ instId: currentSymbol }),
+    });
+    const json = await res.json();
+    if (!json.ok) showToast('AI 分析失败: ' + json.error);
+    else showToast('Gemini AI 研判已更新');
+    await loadState();
+  } catch (e) {
+    showToast('请求失败: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '立即分析';
+  }
+}
+
+async function editAiBudget() {
+  const cur = (latestState && latestState.ai && latestState.ai.tokenBudget) || 1000000;
+  const val = prompt('设置你的 Token 总量预算上限（达到上限后将自动暂停定时调用，单位：Token）：', String(cur));
+  if (!val) return;
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 1000) return showToast('请输入 >= 1000 的整数');
+  const res = await fetch('/api/ai/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tokenBudget: num }),
+  });
+  const json = await res.json();
+  if (json.ok) { showToast(`Token 总量预算已设为 ${num.toLocaleString()}`); await loadState(); }
+}
+
+async function resetAiTokens() {
+  if (!confirm('确认清零累计已用 Token 计数吗？')) return;
+  const res = await fetch('/api/ai/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ resetTokens: true }),
+  });
+  const json = await res.json();
+  if (json.ok) { showToast('已用 Token 统计已清零'); await loadState(); }
+}
+
+async function refreshOkxIntel() {
+  const btn = document.getElementById('intelRefBtn');
+  if (btn) btn.textContent = '拉取中...';
+  try {
+    const res = await fetch('/api/okx-intel/refresh', { method: 'POST' });
+    const json = await res.json();
+    if (json.ok) {
+      // 强制同步刷新「真人跟单下拉列表」与「模仿策略」最新参数
+      renderOkxIntel(json.okxIntel, true);
+      showToast('已同步刷新：欧易榜单 + 真人跟单列表 + 模仿策略基准');
+      await loadState();
+    }
+  } finally {
+    if (btn) btn.textContent = '刷新榜单';
+  }
+}
+
+let lastTraderSig = '';
+
+function renderOkxIntel(intel, forceApplyMimic = false) {
+  if (!intel) return;
+  const apyEl = document.getElementById('intelGridApy');
+  const rngEl = document.getElementById('intelGridRange');
+  const conEl = document.getElementById('intelConsensus');
+  const listEl = document.getElementById('intelTradersList');
+  const g = intel.aiGrid || {};
+  if (apyEl && (g.long || g.short || g.neutral)) {
+    const parts = [];
+    if (g.long) parts.push(`多+${g.long.annualizedPct}%`);
+    if (g.short) parts.push(`空+${g.short.annualizedPct}%`);
+    if (g.neutral) parts.push(`中+${g.neutral.annualizedPct}%`);
+    apyEl.textContent = parts.join(' / ');
+    const ref = g.neutral || g.long || g.short;
+    if (rngEl && ref) {
+      rngEl.textContent = `官方推荐 ${ref.lever}x | 区间 ${ref.minPx}~${ref.maxPx} (${ref.gridNum}格 · 单格${ref.perMinProfitPct}~${ref.perMaxProfitPct}%)`;
+    }
+  }
+  const c = intel.xauConsensus;
+  if (conEl && c) {
+    conEl.textContent = `多 ${c.longCount} / 空 ${c.shortCount}`;
+    conEl.className = c.bias === 'long' ? 'up' : (c.bias === 'short' ? 'down' : '');
+  }
+  if (listEl && Array.isArray(intel.topTraders)) {
+    // 每次榜单数据更新时，自动刷新「真人跟单」下拉框（保留当前选中项，并实时更新持多/持空标签）
+    const traderSel = document.getElementById('stratTraderSel');
+    const sig = intel.topTraders.map((t) => `${t.uniqueCode}:${t.xauDir}:${t.winRatioPct}`).join('|');
+    if (traderSel && intel.topTraders.length && (forceApplyMimic || sig !== lastTraderSig || traderSel.options.length === 0)) {
+      const prevVal = traderSel.value;
+      const autoOpt = `<option value="AUTO_TOP10" data-name="前10名自动轮询">🔥 自动跟全部前10名（谁先开黄金单就自动跟谁）</option>`;
+      traderSel.innerHTML = autoOpt + intel.topTraders.map((t) => {
+        const dirTxt = t.xauDir === 'long' ? ` · 持多${t.xauLever}x` : (t.xauDir === 'short' ? ` · 持空${t.xauLever}x` : ' · 空仓');
+        return `<option value="${t.uniqueCode}" data-name="${t.nickName}">${t.nickName} (胜率${t.winRatioPct}% / 收益+${t.pnlRatioPct}%${dirTxt})</option>`;
+      }).join('');
+      if (prevVal && Array.from(traderSel.options).some((o) => o.value === prevVal)) {
+        traderSel.value = prevVal;
+      }
+      lastTraderSig = sig;
+    }
+
+    // 同步刷新「模仿策略」最新标杆说明（若当前正选中模仿策略且点了刷新，顺便带入推荐参数）
+    const mp = intel.mimicProfile;
+    const curStrat = document.getElementById('stratSelect')?.value;
+    if (mp && curStrat === 'mimic_pro_swing') {
+      document.getElementById('stratDesc').innerHTML =
+        `<span style="color:var(--gold);font-weight:700;">✨ 最新模仿标杆：</span>${mp.summary}`;
+      if (forceApplyMimic) {
+        document.getElementById('stratMarginPct').value = mp.recMarginPct;
+        document.getElementById('stratLev').value = mp.recLeverage;
+        document.getElementById('stratSl').value = mp.recStopLossPct;
+        document.getElementById('stratTp').value = mp.recTakeProfitPct;
+        updateStratDynHint();
+      }
+    }
+
+    if (!intel.topTraders.length) {
+      listEl.textContent = intel.lastError ? `拉取失败: ${intel.lastError}` : '暂无榜单数据';
+    } else {
+      listEl.innerHTML = intel.topTraders.slice(0, 4).map((t) => {
+        const dirBadge = t.xauDir === 'long'
+          ? `<span class="up">持多${t.xauLever}x</span>`
+          : (t.xauDir === 'short' ? `<span class="down">持空${t.xauLever}x</span>` : '<span style="color:var(--muted)">空仓</span>');
+        return `<div style="display:flex;justify-content:space-between;gap:6px;"><span>${t.nickName} (胜率${t.winRatioPct}%)</span><span>收益+${t.pnlRatioPct}% · ${dirBadge}</span></div>`;
+      }).join('');
+    }
+  }
+}
+
+function renderAiPanel(ai) {
+  if (!ai) return;
+  const btn = document.getElementById('aiToggleBtn');
+  const txt = document.getElementById('aiToggleTxt');
+  if (btn && txt) {
+    if (!ai.enabled) {
+      btn.className = 'live-pill warn';
+      txt.textContent = 'AI 已关闭';
+    } else if (ai.analyzing) {
+      btn.className = 'live-pill';
+      txt.textContent = 'AI 分析中...';
+    } else if (ai.tradingActive) {
+      btn.className = 'live-pill';
+      txt.textContent = 'AI 交易分析中';
+    } else {
+      btn.className = 'live-pill warn';
+      txt.textContent = 'AI 待机(仅交易时分析)';
+    }
+  }
+  const keyEl = document.getElementById('aiKeyMask');
+  if (keyEl) keyEl.textContent = ai.hasApiKey ? `Key: ${ai.maskedKey}` : '未配置Key';
+
+  // 更新 Token 已用 / 总量进度条
+  const used = Number(ai.usedTokens) || 0;
+  const budget = Math.max(1000, Number(ai.tokenBudget) || 1000000);
+  const pct = Math.min(100, (used / budget) * 100);
+  const tokTxt = document.getElementById('aiTokenTxt');
+  const tokBar = document.getElementById('aiTokenBar');
+  const tokDet = document.getElementById('aiTokenDetail');
+  if (tokTxt) tokTxt.textContent = `${used.toLocaleString()} / ${budget.toLocaleString()} (${pct.toFixed(2)}%)`;
+  if (tokBar) {
+    tokBar.style.width = `${pct.toFixed(2)}%`;
+    tokBar.style.background = pct >= 90 ? '#ff4d6a' : 'linear-gradient(90deg,#3b82f6,#f5b942)';
+  }
+  if (tokDet) {
+    const th = Number(ai.thoughtTokens) || 0;
+    tokDet.textContent = `本次:${(ai.lastCallTokens || 0).toLocaleString()} | 输:${(ai.promptTokens || 0).toLocaleString()} 出:${(ai.outputTokens || 0).toLocaleString()}${th > 0 ? ' 思:' + th.toLocaleString() : ''}`;
+  }
+
+  if (!aiUiInited) {
+    document.getElementById('aiGateChk').checked = !!ai.gateStrategy;
+    document.getElementById('aiModelSel').value = ai.model || 'gemini-3.5-flash-lite';
+    document.getElementById('aiIntervalInput').value = ai.intervalSec || 60;
+    aiUiInited = true;
+  }
+
+  const a = ai.lastAnalysis;
+  const biasEl = document.getElementById('aiBiasVal');
+  const regEl = document.getElementById('aiRegimeVal');
+  const advEl = document.getElementById('aiAdviceTxt');
+  const metaEl = document.getElementById('aiMetaTxt');
+  if (!a) {
+    biasEl.textContent = ai.enabled ? (ai.analyzing ? '正在调用 Gemini 分析...' : '等待首次分析...') : 'AI 已关闭';
+    biasEl.className = '';
+    regEl.textContent = '--';
+    advEl.textContent = ai.lastError ? `上次错误: ${ai.lastError}` : '点击「立即分析」可马上获取 Gemini 实盘研判。';
+    metaEl.textContent = '';
+    return;
+  }
+  const biasCn = a.bias === 'long' ? '看多 (LONG)' : (a.bias === 'short' ? '看空 (SHORT)' : '观望 (WAIT)');
+  biasEl.textContent = `${biasCn} · 置信度 ${a.confidence}%${a.closeNow ? ' · ⚠️反转撤退' : ''}`;
+  biasEl.className = a.bias === 'long' ? 'up' : (a.bias === 'short' ? 'down' : '');
+  regEl.textContent = `${a.regime} | 支 ${a.support || '--'} / 阻 ${a.resistance || '--'}`;
+  advEl.textContent = `${a.entryAdvice ? '【' + a.entryAdvice + '】' : ''}${a.reason}`;
+  const tm = new Date(a.ts).toLocaleTimeString();
+  metaEl.textContent = `上次研判: ${tm} @ ${a.price} | 模型: ${a.model} | 累计调用: ${ai.callCount}次${ai.lastError ? ' | 异常: ' + ai.lastError : ''}`;
+}
+
+let strategyListLoaded = false;
+
+async function loadState() {
+  try {
+    const res = await fetch('/api/state');
+    const data = await res.json();
+    if (!data.ok) return;
+    latestState = data;
+    updateConnBadge();
+
+    const isOkxDemo = data.tradeMode === 'okx_demo';
+    document.getElementById('tmLocalBtn')?.classList.toggle('active', !isOkxDemo);
+    document.getElementById('tmOkxBtn')?.classList.toggle('active', isOkxDemo);
+    const rsBtn = document.getElementById('resetOrSyncBtn');
+    if (rsBtn && rsBtn.textContent !== '同步中...') {
+      rsBtn.textContent = isOkxDemo ? '刷新欧易余额' : '重置资金';
+    }
+
+    const a = data.account;
+    document.getElementById('mEquity').textContent = fmt(a.totalEquity, 2);
+    document.getElementById('mUsdt').textContent = fmt(a.usdt, 2);
+    document.getElementById('mMargin').textContent = fmt(a.totalMarginUsed, 2);
+    const upnlEl = document.getElementById('mUpnl');
+    upnlEl.textContent = (a.unrealizedPnl >= 0 ? '+' : '') + fmt(a.unrealizedPnl, 2);
+    upnlEl.className = 'val ' + (a.unrealizedPnl >= 0 ? 'up' : 'down');
+    const retEl = document.getElementById('mReturn');
+    retEl.textContent = `${a.totalReturn >= 0 ? '+' : ''}${fmt(a.totalReturn, 2)} (${a.totalReturnPct >= 0 ? '+' : ''}${fmt(a.totalReturnPct, 2)}%)`;
+    retEl.className = 'val ' + (a.totalReturn >= 0 ? 'up' : 'down');
+    document.getElementById('feeInfo').textContent =
+      `已实现净盈亏: ${a.realizedPnl >= 0 ? '+' : ''}${fmt(a.realizedPnl, 3)}U | 胜率: ${a.closedCount ? fmt(a.winRatePct, 1) + '%(' + a.winCount + '/' + a.closedCount + ')' : '--'} | 手续费: ${fmt(a.totalFeePaid, 3)}U | 资金费: ${fmt(a.totalFundingPaid || 0, 3)}U | 滑点: ${fmt(a.totalSlippageCost || 0, 3)}U`;
+    document.getElementById('ordCntBadge').textContent = a.openOrders && a.openOrders.length ? `(${a.openOrders.length})` : '';
+    document.getElementById('trCntBadge').textContent = a.trades && a.trades.length ? `(${a.trades.length})` : '';
+
+    renderTopTickers();
+    renderOrderBook();
+    renderTrades();
+    updateOrderPreview();
+    updateStratDynHint();
+    renderAiPanel(data.ai);
+    renderOkxIntel(data.okxIntel);
+
+    const isCross = (a.marginMode || 'cross') === 'cross';
+    document.getElementById('modeCrossBtn')?.classList.toggle('active', isCross);
+    document.getElementById('modeIsoBtn')?.classList.toggle('active', !isCross);
+
+    const st = data.strategy;
+    if (!strategyListLoaded && st.strategies) {
+      const sel = document.getElementById('stratSelect');
+      sel.innerHTML = st.strategies.map((s) => `<option value="${s.id}">${s.name}</option>`).join('');
+      sel.value = st.activeStrategyId;
+      strategyListLoaded = true;
+      onStrategySelectChange();
+    }
+    const sTag = document.getElementById('stratStateTag');
+    if (st.running) {
+      sTag.innerHTML = `<span class="dot"></span><span>运行中 · ${st.targetInstId}</span>`;
+      sTag.className = 'live-pill';
+    } else {
+      sTag.innerHTML = '<span class="dot"></span><span>待机中</span>';
+      sTag.className = 'live-pill warn';
+    }
+    if (st.lastSignal) {
+      const trendLine = st.trendSummary ? `趋势判断: ${st.trendSummary}\n` : '';
+      document.getElementById('stratSignal').textContent = trendLine + st.lastSignal;
+      document.getElementById('stratSignal').style.whiteSpace = 'pre-line';
+    }
+
+    // 持仓表（含方向、杠杆、保证金、强平价、ROE%）
+    const posPane = document.getElementById('panePos');
+    if (!a.positions.length) {
+      posPane.innerHTML = '<div class="empty">暂无模拟持仓 — 可在右侧选择 1x~50x 杠杆按实时买一/卖一价开多或开空</div>';
+    } else {
+      posPane.innerHTML = `<table><thead><tr>
+        <th>标的 / 方向 / 模式</th><th>数量</th><th>初始/动态保证金</th><th>开仓均价</th><th>实时标记价</th><th>动态强平价</th><th>欧易保证金率</th><th>扣全费净浮盈 (占总本金%)</th><th>操作</th>
+      </tr></thead><tbody>${a.positions.map((p) => {
+        const dec = p.instId === 'BTC-USDT' ? 1 : 2;
+        const cls = p.unrealizedPnl >= 0 ? 'up' : 'down';
+        const dirText = p.direction === 'long' ? '做多' : '做空';
+        const modeTxt = p.marginMode === 'cross' ? '全仓' : '逐仓';
+        const mr = Number(p.marginRatioPct || 0);
+        const mrCls = mr <= 150 ? 'down' : (mr <= 300 ? '' : 'up');
+        const mrTxt = mr > 9999 ? '>9999%' : `${mr.toFixed(0)}%`;
+        const effTxt = p.marginMode === 'cross' ? ` / 动态 ${fmt(p.effectiveMargin, 2)}U` : '';
+        return `<tr>
+          <td><b>${p.instId}</b> <span class="dir-tag ${p.direction}">${dirText} ${p.leverage}x</span> <span style="font-size:11px;color:var(--muted);">${modeTxt}</span></td>
+          <td>${p.qty.toFixed(6)}</td>
+          <td>${fmt(p.margin, 2)}U${effTxt}</td>
+          <td>${fmt(p.avgEntry, dec)}</td>
+          <td>${fmt(p.markPrice, dec)}</td>
+          <td style="color:var(--gold)">${p.liqPrice > 0 ? fmt(p.liqPrice, dec) : '无'}</td>
+          <td class="${mrCls}"><b>${mrTxt}</b></td>
+          <td class="${cls}"><b>${p.unrealizedPnl >= 0 ? '+' : ''}${fmt(p.unrealizedPnl, 2)} (${p.roePct >= 0 ? '+' : ''}${fmt(p.roePct, 2)}%)</b></td>
+          <td><button class="btn btn-ghost" onclick="closePosition('${p.instId}','${p.direction}')">市价平仓</button></td>
+        </tr>`;
+      }).join('')}</tbody></table>`;
+    }
+
+    // 当前挂单表
+    const ordPane = document.getElementById('paneOrders');
+    if (!a.openOrders || !a.openOrders.length) {
+      ordPane.innerHTML = '<div class="empty">暂无限价挂单（策略开仓或止盈挂单会实时显示在这里，0 滑点 + 0.02% 费率）</div>';
+    } else {
+      ordPane.innerHTML = `<table><thead><tr>
+        <th>挂单时间</th><th>标的</th><th>类型</th><th>方向/杠杆</th><th>挂单限价</th><th>保证金(U)</th><th>剩余有效期</th><th>来源</th><th>操作</th>
+      </tr></thead><tbody>${a.openOrders.map((o) => {
+        const dec = o.instId === 'BTC-USDT' ? 1 : 2;
+        const kindTxt = o.kind === 'tp' ? '限价止盈' : '限价开仓';
+        const dirTxt = o.direction === 'long' ? (o.kind === 'tp' ? '平多' : '开多') : (o.kind === 'tp' ? '平空' : '开空');
+        const left = o.expireAt ? Math.max(0, Math.ceil((o.expireAt - Date.now()) / 1000)) + 's' : '长期有效';
+        return `<tr>
+          <td>${new Date(o.createdAt).toLocaleTimeString()}</td>
+          <td><b>${o.instId}</b></td>
+          <td style="color:var(--blue)">${kindTxt}</td>
+          <td><span class="dir-tag ${o.direction}">${dirTxt} ${o.leverage}x</span></td>
+          <td style="color:var(--gold)"><b>${fmt(o.limitPrice, dec)}</b></td>
+          <td>${o.marginUsdt > 0 ? fmt(o.marginUsdt, 2) : '全仓'}</td>
+          <td>${left}</td>
+          <td>${o.source || '-'}</td>
+          <td><button class="btn btn-ghost" onclick="cancelLimitOrder('${o.id}')">撤单</button></td>
+        </tr>`;
+      }).join('')}</tbody></table>`;
+    }
+
+    // 每笔交易完整详单
+    const trPane = document.getElementById('paneTrades');
+    if (!a.trades.length) {
+      trPane.innerHTML = '<div class="empty">暂无成交记录</div>';
+    } else {
+      trPane.innerHTML = `<table><thead><tr>
+        <th>#</th><th>时间</th><th>标的</th><th>操作</th><th>方式/费率</th><th>开仓→成交价 (涨跌%)</th><th>数量</th><th>保证金 / 仓位</th><th>手续费</th><th>滑点</th><th>资金费</th><th>毛盈亏</th><th>扣全费净盈亏 (占总本金%)</th><th>持仓时长</th><th>成交后权益</th><th>来源</th>
+      </tr></thead><tbody>${a.trades.map((tr) => {
+        const dec = tr.instId === 'BTC-USDT' ? 1 : 2;
+        const actCls = (tr.action === '开多' || tr.action === '平空') ? 'up' : 'down';
+        const pnlCls = tr.pnl >= 0 ? 'up' : 'down';
+        const isClose = tr.action === '平多' || tr.action === '平空';
+        const pxTxt = isClose
+          ? `${fmt(tr.entryPrice, dec)} → ${fmt(tr.price, dec)} (${tr.priceChangePct >= 0 ? '+' : ''}${fmt(tr.priceChangePct, 2)}%)`
+          : fmt(tr.price, dec);
+        const holdTxt = isClose ? (tr.holdSec >= 60 ? `${Math.floor(tr.holdSec/60)}分${tr.holdSec%60}秒` : `${tr.holdSec}秒`) : '-';
+        const typeColor = (tr.orderType || '').includes('Maker') ? 'var(--blue)' : 'var(--muted)';
+        return `<tr>
+          <td style="color:var(--muted)">#${tr.seq || '-'}</td>
+          <td>${new Date(tr.ts).toLocaleString()}</td>
+          <td><b>${tr.instId}</b></td>
+          <td class="${actCls}"><b>${tr.action} ${tr.leverage || 1}x</b></td>
+          <td style="color:${typeColor}">${tr.orderType || '市价'} ${tr.feeRatePct || ''}</td>
+          <td>${pxTxt}</td>
+          <td>${Number(tr.qty).toFixed(5)}</td>
+          <td>${fmt(tr.margin, 2)} / ${fmt(tr.notional, 1)}</td>
+          <td>${isClose ? `${fmt(tr.fee, 3)} <span style="color:var(--muted);font-size:11px;">(双边${fmt(tr.totalFee || tr.fee, 3)})</span>` : fmt(tr.fee, 3)}</td>
+          <td>${fmt(tr.slippage || 0, 3)}</td>
+          <td>${fmt(tr.funding || 0, 3)}</td>
+          <td>${isClose ? ((tr.grossPnl >= 0 ? '+' : '') + fmt(tr.grossPnl, 3)) : '-'}</td>
+          <td class="${pnlCls}"><b>${isClose ? ((tr.pnl >= 0 ? '+' : '') + fmt(tr.pnl, 3) + ' (' + (tr.roePct >= 0 ? '+' : '') + fmt(tr.roePct, 1) + '%)') : ('-' + fmt(tr.fee, 3))}</b></td>
+          <td>${holdTxt}</td>
+          <td>${fmt(tr.equityAfter, 2)}</td>
+          <td>${tr.source || '-'}</td>
+        </tr>`;
+      }).join('')}</tbody></table>`;
+    }
+
+    const logPane = document.getElementById('paneLogs');
+    if (!a.logs.length) {
+      logPane.innerHTML = '<div class="empty">暂无运行日志</div>';
+    } else {
+      logPane.innerHTML = a.logs.map((l) =>
+        `<div class="log-row"><span class="log-ts">${new Date(l.ts).toLocaleTimeString()}</span><span class="log-lvl ${l.level}">[${l.level}]</span><span>${l.message}</span></div>`
+      ).join('');
+    }
+  } catch (_) {}
+}
+
+async function loadCandles() {
+  try {
+    const res = await fetch(`/api/candles?instId=${encodeURIComponent(currentSymbol)}&bar=${encodeURIComponent(currentBar)}&limit=180`);
+    const json = await res.json();
+    if (json.ok && Array.isArray(json.candles)) { allCandles = json.candles; drawChart(); }
+  } catch (_) {}
+}
+
+function calcMA(candles, period) {
+  const out = new Array(candles.length).fill(null);
+  let sum = 0;
+  for (let i = 0; i < candles.length; i++) {
+    sum += candles[i].c;
+    if (i >= period) sum -= candles[i - period].c;
+    if (i >= period - 1) out[i] = sum / period;
+  }
+  return out;
+}
+
+function calcBoll(candles, period = 20, k = 2) {
+  const mid = calcMA(candles, period);
+  const up = new Array(candles.length).fill(null);
+  const dn = new Array(candles.length).fill(null);
+  for (let i = period - 1; i < candles.length; i++) {
+    let sq = 0;
+    for (let j = i - period + 1; j <= i; j++) { const d = candles[j].c - mid[i]; sq += d * d; }
+    const sd = Math.sqrt(sq / period);
+    up[i] = mid[i] + k * sd;
+    dn[i] = mid[i] - k * sd;
+  }
+  return { mid, up, dn };
+}
+
+function drawChart() {
+  const canvas = document.getElementById('kline');
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.max(300, Math.floor(rect.width - 12));
+  const H = Math.max(260, Math.floor(rect.height - 12));
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+  ctx.fillStyle = isLight ? '#ffffff' : '#0a0f17'; ctx.fillRect(0, 0, W, H);
+  if (!allCandles.length) return;
+
+  const count = Math.min(allCandles.length, Math.max(25, visibleCount));
+  const startIdx = allCandles.length - count;
+  const candles = allCandles.slice(startIdx);
+  const ma7 = calcMA(allCandles, 7).slice(startIdx);
+  const ma25 = calcMA(allCandles, 25).slice(startIdx);
+  const bollAll = showBoll ? calcBoll(allCandles, 20, 2) : null;
+
+  const padL = 10, padR = 74, padT = 30, padB = 24;
+  const chartW = W - padL - padR, chartH = H - padT - padB;
+  const priceH = chartH * 0.78, volTop = padT + priceH + 8, volH = chartH * 0.22 - 8;
+
+  let minP = Infinity, maxP = -Infinity, maxV = 0;
+  for (let i = 0; i < candles.length; i++) {
+    const c = candles[i];
+    if (c.l < minP) minP = c.l; if (c.h > maxP) maxP = c.h; if (c.vol > maxV) maxV = c.vol;
+    if (bollAll) {
+      const bu = bollAll.up[startIdx + i], bd = bollAll.dn[startIdx + i];
+      if (bu !== null && bu > maxP) maxP = bu;
+      if (bd !== null && bd < minP) minP = bd;
+    }
+  }
+  const span = Math.max(maxP - minP, minP * 0.001);
+  minP -= span * 0.06; maxP += span * 0.06;
+  const yOf = (p) => padT + ((maxP - p) / (maxP - minP)) * priceH;
+  const step = chartW / candles.length;
+  const bodyW = Math.max(2, Math.floor(step * 0.65));
+  const dec = currentSymbol.includes('XAU') ? 1 : 2;
+
+  ctx.strokeStyle = isLight ? 'rgba(15,23,42,0.08)' : 'rgba(148,163,184,0.08)';
+  ctx.fillStyle = isLight ? '#475569' : '#7c8da6';
+  ctx.font = '11px Consolas, monospace'; ctx.lineWidth = 1;
+  for (let i = 0; i <= 5; i++) {
+    const p = minP + ((maxP - minP) * i) / 5;
+    const y = Math.round(yOf(p)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillText(fmt(p, dec), W - padR + 6, y + 4);
+  }
+
+  if (bollAll) {
+    const drawBoll = (arr, col, dash) => {
+      ctx.strokeStyle = col; ctx.setLineDash(dash); ctx.lineWidth = 1; ctx.beginPath();
+      let st = false;
+      for (let i = 0; i < arr.length; i++) {
+        if (arr[i] === null) continue;
+        const x = padL + i * step + step / 2;
+        if (!st) { ctx.moveTo(x, yOf(arr[i])); st = true; } else ctx.lineTo(x, yOf(arr[i]));
+      }
+      ctx.stroke(); ctx.setLineDash([]);
+    };
+    drawBoll(bollAll.up.slice(startIdx), 'rgba(167,139,250,0.65)', [3, 3]);
+    drawBoll(bollAll.mid.slice(startIdx), 'rgba(167,139,250,0.45)', []);
+    drawBoll(bollAll.dn.slice(startIdx), 'rgba(167,139,250,0.65)', [3, 3]);
+  }
+
+  const colUp = isLight ? '#dc2626' : '#ff4d6a';
+  const colDn = isLight ? '#059669' : '#00d084';
+  for (let i = 0; i < candles.length; i++) {
+    const c = candles[i], x = padL + i * step + step / 2;
+    const col = c.c >= c.o ? colUp : colDn;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(x, yOf(c.h)); ctx.lineTo(x, yOf(c.l)); ctx.stroke();
+    const yO = yOf(c.o), yC = yOf(c.c);
+    ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1.5, Math.abs(yC - yO)));
+    if (maxV > 0) {
+      const vh = (c.vol / maxV) * volH;
+      ctx.globalAlpha = 0.32; ctx.fillRect(x - bodyW / 2, volTop + volH - vh, bodyW, vh); ctx.globalAlpha = 1;
+    }
+  }
+
+  const drawMA = (arr, color) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 1.3; ctx.beginPath();
+    let st = false;
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i] === null) continue;
+      const x = padL + i * step + step / 2;
+      if (!st) { ctx.moveTo(x, yOf(arr[i])); st = true; } else ctx.lineTo(x, yOf(arr[i]));
+    }
+    ctx.stroke();
+  };
+  drawMA(ma7, '#f5b942'); drawMA(ma25, '#60a5fa');
+
+  const last = candles[candles.length - 1], ly = yOf(last.c);
+  const isUpLast = last.c >= last.o;
+  const lc = isUpLast ? colUp : colDn;
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = lc; ctx.beginPath(); ctx.moveTo(padL, ly); ctx.lineTo(W - padR, ly); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = lc; ctx.fillRect(W - padR + 2, ly - 9, padR - 4, 18);
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 11px Consolas, monospace'; ctx.fillText(fmt(last.c, dec), W - padR + 5, ly + 4);
+
+  const idx = hoverIdx >= 0 && hoverIdx < candles.length ? hoverIdx : candles.length - 1;
+  const cur = candles[idx];
+  if (hoverIdx >= 0 && hoverIdx < candles.length) {
+    const hx = padL + idx * step + step / 2;
+    ctx.strokeStyle = 'rgba(226,232,240,0.25)'; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, H - padB); ctx.stroke(); ctx.setLineDash([]);
+  }
+  const dt = new Date(cur.ts);
+  const tsStr = `${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')} ${String(dt.getHours()).padStart(2,'0')}:${String(dt.getMinutes()).padStart(2,'0')}`;
+  const chgDiff = cur.c - cur.o;
+  const chgPct = cur.o > 0 ? (chgDiff / cur.o) * 100 : 0;
+  const ampPct = cur.o > 0 ? ((cur.h - cur.l) / cur.o) * 100 : 0;
+  const chgCls = chgDiff >= 0 ? 'up' : 'down';
+  const chgSign = chgDiff >= 0 ? '+' : '';
+  const tsCol = isLight ? '#0284c7' : '#38bdf8';
+  const hiCol = isLight ? '#dc2626' : '#ff7a90';
+  const loCol = isLight ? '#059669' : '#34d399';
+  const ampCol = isLight ? '#334155' : '#e2e8f0';
+  const ma7Col = isLight ? '#d97706' : '#fbbf24';
+  const ma25Col = isLight ? '#2563eb' : '#60a5fa';
+  document.getElementById('chartLegend').innerHTML =
+    `<span style="color:${tsCol};font-weight:700;">${tsStr}</span>` +
+    `<span><span class="kl-lbl">开:</span><span class="kl-val">${fmt(cur.o,dec)}</span></span>` +
+    `<span><span class="kl-lbl">高:</span><span class="kl-val" style="color:${hiCol};">${fmt(cur.h,dec)}</span></span>` +
+    `<span><span class="kl-lbl">低:</span><span class="kl-val" style="color:${loCol};">${fmt(cur.l,dec)}</span></span>` +
+    `<span><span class="kl-lbl">收:</span><span class="kl-val ${chgCls}">${fmt(cur.c,dec)}</span></span>` +
+    `<span class="${chgCls}" style="font-weight:700;">涨跌:${chgSign}${chgPct.toFixed(2)}% (${chgSign}${chgDiff.toFixed(dec)})</span>` +
+    `<span style="color:${ampCol};">振幅:${ampPct.toFixed(2)}%</span>` +
+    `<span style="color:${ma7Col};font-weight:700;">MA7:${ma7[idx]?fmt(ma7[idx],dec):'--'}</span>` +
+    `<span style="color:${ma25Col};font-weight:700;">MA25:${ma25[idx]?fmt(ma25[idx],dec):'--'}</span>`;
+}
+
+const kCanvas = document.getElementById('kline');
+kCanvas.addEventListener('mousemove', (e) => {
+  if (!allCandles.length) return;
+  const rect = e.target.getBoundingClientRect();
+  const count = Math.min(allCandles.length, Math.max(25, visibleCount));
+  const idx = Math.floor(((e.clientX - rect.left - 10) / (rect.width - 10 - 74)) * count);
+  hoverIdx = idx >= 0 && idx < count ? idx : -1;
+  drawChart();
+});
+kCanvas.addEventListener('mouseleave', () => { hoverIdx = -1; drawChart(); });
+kCanvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  visibleCount = Math.min(180, Math.max(25, visibleCount + (e.deltaY > 0 ? 12 : -12)));
+  drawChart();
+}, { passive: false });
+window.addEventListener('resize', drawChart);
+
+document.getElementById('livePxInput').addEventListener('input', () => {
+  if (orderType === 'limit') userEditedLimitPx = true;
+});
+
+restoreUiPrefs();
+selectSymbol('XAU-USDT-SWAP');
+connectBrowserWs();
+loadState();
+loadCandles();
+setInterval(loadState, 1500);
+setInterval(loadCandles, 6000);
+</script>
+</body>
+</html>
