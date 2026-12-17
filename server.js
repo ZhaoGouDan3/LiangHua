@@ -24,7 +24,7 @@ let engine = new PaperEngine();
 let okxIntel = new OkxIntel();
 let ai = new AiAdvisor(feed, engine, okxIntel);
 let runner = new StrategyRunner(feed, engine, ai, okxIntel);
-let demoClient = new OkxDemoClient();
+let demoClient = new OkxDemoClient(feed);
 let tradeMode = 'local'; // 'local' 本地100U模拟盘 | 'okx_demo' 欧易官方模拟盘(5000U)
 
 function activeEngine() {
@@ -68,6 +68,7 @@ function hotReloadIfChanged() {
       feed.start().catch(() => {});
       runner.feed = feed;
       ai.feed = feed;
+      demoClient.feed = feed;
       loadedMtime.feed = curFeedMtime;
       reloaded.push('行情模块');
     }
@@ -101,7 +102,7 @@ function hotReloadIfChanged() {
       delete require.cache[DEMO_PATH];
       const mod = require(DEMO_PATH);
       OkxDemoClient = mod.OkxDemoClient;
-      demoClient = new OkxDemoClient();
+      demoClient = new OkxDemoClient(feed);
       if (tradeMode === 'okx_demo') {
         demoClient.startSync();
         runner.engine = demoClient;
@@ -224,8 +225,32 @@ const server = http.createServer(async (req, res) => {
 
     // 刷新欧易官方策略广场与带单榜单
     if (req.method === 'POST' && pathname === '/api/okx-intel/refresh') {
-      const snap = await okxIntel.refreshNow();
+      const snap = await okxIntel.refreshNow(feed.activeInstId);
       return sendJson(res, 200, { ok: true, okxIntel: snap });
+    }
+
+    // 获取全量可搜索 OKX USDT 永续合约列表（含 1张门槛与 14U 适配标签）
+    if (req.method === 'GET' && pathname === '/api/instruments') {
+      const q = parsedUrl.searchParams.get('q') || '';
+      const list = feed.listInstruments(q).slice(0, 80);
+      return sendJson(res, 200, { ok: true, activeInstId: feed.activeInstId, instruments: list });
+    }
+
+    // 切换当前交易品种（行情、盘口、逐笔、资金费率、欧易情报全量联动切换）
+    if (req.method === 'POST' && pathname === '/api/symbol') {
+      const body = await readBody(req);
+      const nextInst = String(body.instId || 'XAU-USDT-SWAP').trim().toUpperCase();
+      const meta = await feed.setActiveSymbol(nextInst);
+      okxIntel.setTargetSymbol(nextInst);
+      if (typeof demoClient.clearLastError === 'function') demoClient.clearLastError();
+      return sendJson(res, 200, {
+        ok: true,
+        instId: nextInst,
+        meta,
+        ticker: feed.tickers[nextInst] || null,
+        book: feed.books[nextInst] || null,
+        trades: feed.trades[nextInst] || [],
+      });
     }
 
     // 切换交易引擎：本地模拟盘 vs 欧易官方模拟盘 V5 API
@@ -252,11 +277,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && pathname === '/api/candles') {
-      const instId = parsedUrl.searchParams.get('instId') || 'XAU-USDT-SWAP';
+      const instId = (parsedUrl.searchParams.get('instId') || feed.activeInstId || 'XAU-USDT-SWAP').toUpperCase();
       const bar = parsedUrl.searchParams.get('bar') || '15m';
       const limit = Math.min(200, Math.max(20, Number(parsedUrl.searchParams.get('limit')) || 150));
-      if (!SYMBOLS.some((s) => s.instId === instId)) {
-        return sendJson(res, 400, { ok: false, error: '当前仅启用 XAU-USDT-SWAP 永续合约' });
+      if (!instId.endsWith('-USDT-SWAP')) {
+        return sendJson(res, 400, { ok: false, error: '仅支持 OKX USDT 永续合约 (*-USDT-SWAP)' });
       }
       const list = await feed.getCandles(instId, bar, limit);
       return sendJson(res, 200, { ok: true, instId, bar, candles: list });
@@ -373,6 +398,34 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, marginMode: mode, account: engine.getSummary(feed.tickers, feed.books) });
     }
 
+    // 更新欧易模拟盘 API 密钥配置（保存在本地 data/okx_demo.json，不入库）
+    if (req.method === 'POST' && pathname === '/api/okx-demo/config') {
+      const body = await readBody(req);
+      const account = await demoClient.updateConfig({
+        apiKey: body.apiKey,
+        secretKey: body.secretKey,
+        passphrase: body.passphrase,
+        simulated: body.simulated !== false,
+      });
+      return sendJson(res, 200, { ok: true, account });
+    }
+
+    // 手动关闭/清空最近一条报错提示
+    if (req.method === 'POST' && pathname === '/api/clear-error') {
+      if (typeof demoClient.clearLastError === 'function') demoClient.clearLastError();
+      ai.lastError = '';
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // 重置 14U（或自定义小资金）模拟基准与盈亏统计（欧易模拟盘模式专用）
+    if (req.method === 'POST' && pathname === '/api/okx-demo/reset-virtual') {
+      const body = await readBody(req);
+      const cap = Math.max(1, Number(body.capUsdt) || 14);
+      await demoClient.syncNow();
+      demoClient.resetVirtualLedger(cap);
+      return sendJson(res, 200, { ok: true, account: demoClient.getSummary() });
+    }
+
     // 清空交易详单（本地模式清记录，欧易模拟盘模式按时间戳清空当前视图）
     if (req.method === 'POST' && pathname === '/api/clear-trades') {
       if (tradeMode === 'okx_demo') {
@@ -401,14 +454,14 @@ const server = http.createServer(async (req, res) => {
     // 立即触发一次 Gemini AI 实盘行情分析
     if (req.method === 'POST' && pathname === '/api/ai/analyze') {
       const body = await readBody(req);
-      const result = await ai.analyzeNow(body.instId || 'XAU-USDT-SWAP', true);
+      const result = await ai.analyzeNow(body.instId || feed.activeInstId || 'XAU-USDT-SWAP', true);
       return sendJson(res, 200, { ok: true, analysis: result, ai: ai.getStatus() });
     }
 
     // 一键刷新并让 AI 抄欧易策略广场+带单员最新最优策略参数
     if (req.method === 'POST' && pathname === '/api/ai/refresh-strategy') {
       const body = await readBody(req);
-      const picked = await ai.suggestBestStrategy(body.instId || 'XAU-USDT-SWAP');
+      const picked = await ai.suggestBestStrategy(body.instId || feed.activeInstId || 'XAU-USDT-SWAP');
       return sendJson(res, 200, { ok: true, picked, ai: ai.getStatus(), okxIntel: okxIntel.getSnapshot() });
     }
 
@@ -416,11 +469,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/strategy') {
       const body = await readBody(req);
       if (body.action === 'stop') {
+        if (typeof demoClient.clearLastError === 'function') demoClient.clearLastError();
         return sendJson(res, 200, { ok: true, strategy: runner.stop() });
       }
+      if (typeof demoClient.clearLastError === 'function') demoClient.clearLastError();
       runner.engine = activeEngine();
       ai.engine = activeEngine();
-      const status = runner.start(body.strategyId || 'xau_scalp_20x', body.instId || 'XAU-USDT-SWAP', body.params || {});
+      const targetSym = body.instId || feed.activeInstId || 'XAU-USDT-SWAP';
+      const status = runner.start(body.strategyId || 'martingale_14u', targetSym, body.params || {});
       return sendJson(res, 200, { ok: true, strategy: status });
     }
 

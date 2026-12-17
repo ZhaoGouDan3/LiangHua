@@ -64,7 +64,7 @@ class AiAdvisor {
     if (this._strategyRunning && !prev && this.config.enabled) {
       // 点击启动策略时立刻让 AI 先分析一次；之后空仓不每分钟空烧，仅开单触发或持仓期间再分析
       if (!this.getFreshVerdict(30) && !this.analyzing) {
-        this.analyzeNow('XAU-USDT-SWAP').catch(() => {});
+        this.analyzeNow((this.feed && this.feed.activeInstId) || 'XAU-USDT-SWAP').catch(() => {});
       }
     }
   }
@@ -118,7 +118,7 @@ class AiAdvisor {
     // 仅在「当前有持仓」时才定时分析防反转；空仓时靠本地规则触发后再按需调用1次AI把关，省Token！
     this._timer = setInterval(() => {
       if (this.config.enabled && this.hasOpenPosition()) {
-        this.analyzeNow('XAU-USDT-SWAP').catch(() => {});
+        this.analyzeNow((this.feed && this.feed.activeInstId) || 'XAU-USDT-SWAP').catch(() => {});
       }
     }, ms);
   }
