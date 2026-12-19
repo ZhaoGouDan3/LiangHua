@@ -279,11 +279,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/candles') {
       const instId = (parsedUrl.searchParams.get('instId') || feed.activeInstId || 'XAU-USDT-SWAP').toUpperCase();
       const bar = parsedUrl.searchParams.get('bar') || '15m';
-      const limit = Math.min(200, Math.max(20, Number(parsedUrl.searchParams.get('limit')) || 150));
+      const limit = Math.min(300, Math.max(20, Number(parsedUrl.searchParams.get('limit')) || 150));
+      const after = parsedUrl.searchParams.get('after') || '';
       if (!instId.endsWith('-USDT-SWAP')) {
         return sendJson(res, 400, { ok: false, error: '仅支持 OKX USDT 永续合约 (*-USDT-SWAP)' });
       }
-      const list = await feed.getCandles(instId, bar, limit);
+      const list = after
+        ? await feed.getHistoryCandles(instId, bar, after, limit)
+        : await feed.getCandles(instId, bar, limit);
       return sendJson(res, 200, { ok: true, instId, bar, candles: list });
     }
 

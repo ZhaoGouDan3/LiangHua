@@ -687,6 +687,10 @@
           <input id="stratAiCommanderChk" type="checkbox" style="width:auto;" />
           <span>🤖 AI自动总控（空仓时按行情自动切顺势/震荡策略，绝不顶牛）</span>
         </label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--blue);cursor:pointer;">
+          <input id="stratInstantEntryChk" type="checkbox" style="width:auto;" />
+          <span>⚡ 启动立即判断开首单（不等回踩，成交后由当前策略自动管止盈止损）</span>
+        </label>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
           <button class="btn btn-primary" onclick="startStrategy()">启动策略</button>
           <button class="btn btn-ghost" onclick="stopStrategy()">停止策略</button>
@@ -832,6 +836,9 @@ let orderLev = 20;
 let userEditedLimitPx = false;
 let latestState = null;
 let allCandles = [];
+let candleKey = '';
+let loadingMoreHistory = false;
+let noMoreHistory = false;
 let visibleCount = 90;
 let viewOffset = 0; // 0 = 右侧对齐最新K线；>0 = 向左拖动回看历史
 let isDraggingChart = false;
@@ -1207,6 +1214,10 @@ async function selectSymbol(sym, skipServer = false, silent = false) {
   const clean = String(sym || 'XAU-USDT-SWAP').trim().toUpperCase();
   currentSymbol = clean;
   viewOffset = 0;
+  candleKey = '';
+  loadingMoreHistory = false;
+  noMoreHistory = false;
+  allCandles = [];
   try { localStorage.setItem('okx_quant_symbol', clean); } catch (_) {}
   userEditedLimitPx = false;
   document.querySelectorAll('.qsym-btn').forEach((b) => b.classList.toggle('active', b.dataset.sym === clean));
@@ -1275,6 +1286,10 @@ async function selectSymbol(sym, skipServer = false, silent = false) {
 function selectBar(bar) {
   currentBar = bar;
   viewOffset = 0;
+  candleKey = '';
+  loadingMoreHistory = false;
+  noMoreHistory = false;
+  allCandles = [];
   document.querySelectorAll('.tf-btn').forEach((b) => b.classList.toggle('active', b.dataset.bar === bar));
   loadCandles();
 }
@@ -1347,8 +1362,8 @@ async function setMarginMode(mode) {
 
 async function resetCapHeroBase() {
   if (!latestState) return;
-  const capVal = Number(document.getElementById('stratCapUsdt')?.value) || 14;
-  if (!confirm(`确认将实战余额重置为 ${capVal} USDT，并清空历史盈亏重新开始计算吗？`)) return;
+  const capVal = 14;
+  if (!confirm(`确认将实战余额重置为 ${capVal}.00 USDT，并清空历史盈亏重新开始计算吗？`)) return;
   try {
     const res = await fetch('/api/okx-demo/reset-virtual', {
       method: 'POST',
@@ -1357,6 +1372,9 @@ async function resetCapHeroBase() {
     });
     const json = await res.json();
     if (json.ok) {
+      const capEl = document.getElementById('stratCapUsdt');
+      if (capEl) { capEl.value = capVal; capEl.dataset.allMode = 'virtual'; }
+      updateStratDynHint();
       try { localStorage.setItem('okx_cap_hero_base_eq', String(json.account?.totalEquity || 0)); } catch (_) {}
       showToast(`已重置为 ${capVal}.00 USDT，盈亏与详单已归零重新计算`);
       await loadState();
@@ -1718,6 +1736,7 @@ function applyParamsToStratInputs(p) {
   if (p.martingaleMult !== undefined && document.getElementById('stratMartMult')) document.getElementById('stratMartMult').value = p.martingaleMult;
   if (p.autoSwitchOnLoss !== undefined && document.getElementById('stratAutoSwitchChk')) document.getElementById('stratAutoSwitchChk').checked = !!p.autoSwitchOnLoss;
   if (p.aiAutoCommander !== undefined && document.getElementById('stratAiCommanderChk')) document.getElementById('stratAiCommanderChk').checked = !!p.aiAutoCommander;
+  if (p.instantEntryOnStart !== undefined && document.getElementById('stratInstantEntryChk')) document.getElementById('stratInstantEntryChk').checked = !!p.instantEntryOnStart;
   onCustomModeChange();
   updateStratDynHint();
 }
@@ -1804,6 +1823,7 @@ async function startStrategy() {
   }
   const autoSwitchOnLoss = document.getElementById('stratAutoSwitchChk')?.checked !== false;
   const aiAutoCommander = document.getElementById('stratAiCommanderChk')?.checked !== false;
+  const instantEntryOnStart = Boolean(document.getElementById('stratInstantEntryChk')?.checked);
   const marginPct = Math.min(100, Math.max(1, Number(document.getElementById('stratMarginPct').value) || 25));
   const leverage = Math.min(100, Math.max(1, Number(document.getElementById('stratLev').value) || 20));
   const stopLossPct = Number(document.getElementById('stratSl').value) || 3.0;
@@ -1825,7 +1845,7 @@ async function startStrategy() {
     ? traderSel.selectedOptions[0].dataset.name || '前10名自动轮询'
     : '前10名自动轮询';
   const targetSym = currentSymbol || 'XAU-USDT-SWAP';
-  const startParams = { bar: '1m', capitalCapUsdt, autoSwitchOnLoss, aiAutoCommander, marginPct, leverage, stopLossPct, takeProfitPct, pctMode, slPctMode, tpPctMode, maxHoldSec, cooldownSec, gridStepUsd, customMode, martingaleMaxAdds, martingaleStepPct, martingaleMult, traderCode, traderName };
+  const startParams = { bar: '1m', capitalCapUsdt, autoSwitchOnLoss, aiAutoCommander, instantEntryOnStart, marginPct, leverage, stopLossPct, takeProfitPct, pctMode, slPctMode, tpPctMode, maxHoldSec, cooldownSec, gridStepUsd, customMode, martingaleMaxAdds, martingaleStepPct, martingaleMult, traderCode, traderName };
   saveStratParamsLocal(strategyId, startParams);
   const res = await fetch('/api/strategy', {
     method: 'POST',
@@ -2326,11 +2346,83 @@ async function loadState() {
 }
 
 async function loadCandles() {
+  const sym = currentSymbol;
+  const bar = currentBar;
+  const key = `${sym}:${bar}`;
   try {
-    const res = await fetch(`/api/candles?instId=${encodeURIComponent(currentSymbol)}&bar=${encodeURIComponent(currentBar)}&limit=200`);
+    const res = await fetch(`/api/candles?instId=${encodeURIComponent(sym)}&bar=${encodeURIComponent(bar)}&limit=300`);
     const json = await res.json();
-    if (json.ok && Array.isArray(json.candles)) { allCandles = json.candles; drawChart(); }
+    if (`${currentSymbol}:${currentBar}` !== key) return;
+    if (json.ok && Array.isArray(json.candles) && json.candles.length) {
+      if (candleKey !== key || !allCandles.length) {
+        candleKey = key;
+        allCandles = json.candles;
+        loadingMoreHistory = false;
+        noMoreHistory = false;
+        viewOffset = 0;
+      } else {
+        // 增量合并最新 K 线，保留用户已经向左拖出来的更早历史数据
+        const latest = json.candles;
+        const firstNewTs = latest[0].ts;
+        let cutIdx = allCandles.length;
+        while (cutIdx > 0 && allCandles[cutIdx - 1].ts >= firstNewTs) cutIdx--;
+        const prevLen = allCandles.length;
+        allCandles = allCandles.slice(0, cutIdx).concat(latest);
+        const added = allCandles.length - prevLen;
+        if (viewOffset > 0 && added > 0) viewOffset += added;
+      }
+      drawChart();
+    }
   } catch (_) {}
+}
+
+async function loadOlderCandles() {
+  if (loadingMoreHistory || noMoreHistory || !allCandles.length) return;
+  const sym = currentSymbol;
+  const bar = currentBar;
+  const key = `${sym}:${bar}`;
+  const oldestTs = allCandles[0].ts;
+  loadingMoreHistory = true;
+  drawChart();
+  try {
+    let older = [];
+    // 1) 优先走本地后端代理 /api/candles?after=...
+    try {
+      const res = await fetch(`/api/candles?instId=${encodeURIComponent(sym)}&bar=${encodeURIComponent(bar)}&after=${oldestTs}&limit=300`);
+      const json = await res.json();
+      if (json.ok && Array.isArray(json.candles)) {
+        older = json.candles.filter((c) => c.ts < oldestTs);
+      }
+    } catch (_) {}
+    // 2) 若后端尚未重启导致忽略了 after 参数，直接走浏览器直连 OKX 历史接口兜底
+    if (!older.length) {
+      for (const ep of ['history-candles', 'candles']) {
+        try {
+          const r2 = await fetch(`https://www.okx.com/api/v5/market/${ep}?instId=${encodeURIComponent(sym)}&bar=${encodeURIComponent(bar)}&after=${oldestTs}&limit=300`);
+          const j2 = await r2.json();
+          if (j2 && j2.code === '0' && Array.isArray(j2.data) && j2.data.length) {
+            older = j2.data
+              .map((row) => ({ ts: Number(row[0]), o: Number(row[1]), h: Number(row[2]), l: Number(row[3]), c: Number(row[4]), vol: Number(row[5]) }))
+              .reverse()
+              .filter((c) => c.ts < oldestTs);
+            if (older.length) break;
+          }
+        } catch (_) {}
+      }
+    }
+    if (`${currentSymbol}:${currentBar}` !== key) return;
+    if (older.length) {
+      // 确保按时间严格升序去重后拼接到左侧（viewOffset 基于右侧计算，拼接后画面不会跳动）
+      allCandles = older.concat(allCandles);
+    } else {
+      noMoreHistory = true;
+    }
+  } finally {
+    if (`${currentSymbol}:${currentBar}` === key) {
+      loadingMoreHistory = false;
+      drawChart();
+    }
+  }
 }
 
 function calcMA(candles, period) {
@@ -2681,12 +2773,18 @@ function drawChart() {
     ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, H - padB); ctx.stroke(); ctx.setLineDash([]);
   }
 
-  // 若正在向左拖动回看历史，在左下角显示双击回最新提示
-  if (viewOffset > 0) {
-    const tip = `◀ 历史回看 (-${viewOffset}根) · 双击回最新`;
+  // 若正在向左拖动回看历史，在左下角显示状态提示
+  if (viewOffset > 0 || loadingMoreHistory) {
+    const tip = loadingMoreHistory
+      ? `⏳ 正在加载更早历史K线 (已载${allCandles.length}根)...`
+      : (noMoreHistory && startIdx === 0
+        ? `◀ 已到最早K线 (共${allCandles.length}根) · 双击回最新`
+        : `◀ 历史回看 (-${viewOffset}根 / 已载${allCandles.length}根) · 双击回最新`);
     ctx.font = 'bold 11px "Microsoft YaHei UI", sans-serif';
     const tw = ctx.measureText(tip).width + 14;
-    ctx.fillStyle = isLight ? 'rgba(37,99,235,0.9)' : 'rgba(59,130,246,0.88)';
+    ctx.fillStyle = loadingMoreHistory
+      ? 'rgba(217,119,6,0.92)'
+      : (isLight ? 'rgba(37,99,235,0.9)' : 'rgba(59,130,246,0.88)');
     ctx.fillRect(padL + 6, padT + priceH - 24, tw, 20);
     ctx.fillStyle = '#ffffff';
     ctx.fillText(tip, padL + 13, padT + priceH - 10);
@@ -2753,6 +2851,11 @@ window.addEventListener('mousemove', (e) => {
   viewOffset = Math.max(0, Math.min(maxOffset, dragStartOffset + deltaBars));
   hoverIdx = -1;
   drawChart();
+  // 快拖到当前已加载历史的最左端时，自动向欧易翻页拉取更早 300 根历史 K 线
+  const curStartIdx = allCandles.length - viewOffset - count;
+  if (curStartIdx <= 35 && !loadingMoreHistory && !noMoreHistory) {
+    loadOlderCandles();
+  }
 });
 window.addEventListener('mouseup', () => {
   if (isDraggingChart) {
@@ -2777,8 +2880,12 @@ kCanvas.addEventListener('mousemove', (e) => {
 kCanvas.addEventListener('mouseleave', () => { if (!isDraggingChart) { hoverIdx = -1; drawChart(); } });
 kCanvas.addEventListener('wheel', (e) => {
   e.preventDefault();
-  visibleCount = Math.min(200, Math.max(25, visibleCount + (e.deltaY > 0 ? 12 : -12)));
+  visibleCount = Math.min(300, Math.max(25, visibleCount + (e.deltaY > 0 ? 12 : -12)));
   drawChart();
+  const count = Math.min(allCandles.length, Math.max(25, visibleCount));
+  if (allCandles.length - viewOffset - count <= 35 && !loadingMoreHistory && !noMoreHistory) {
+    loadOlderCandles();
+  }
 }, { passive: false });
 window.addEventListener('resize', drawChart);
 

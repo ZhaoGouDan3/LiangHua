@@ -21,20 +21,20 @@ const STRATEGIES = [
   },
   {
     id: 'mimic_pro_swing',
-    name: '② 模仿高手·1m 极速剥头皮 (5m顺势+1m极值接针 · 极速补1档 · 快进快出)',
-    desc: '把欧易高胜率带单员的「极值回踩+补1档拉均价」魔改成 1 分钟极速剥头皮：5m EMA 定方向，1m 布林/RSI6 极值秒挂 0.02% Maker 限价单，逆势 0.18% 自动补第2档拉近均价并下移止盈，带移动锁利与总本金硬止损，几分钟一轮快进快出。',
+    name: '② 模仿高手·1m 极速剥头皮 (5m顺势+1m极值接针 · 20x智能保底1张 · 快进快出)',
+    desc: '把欧易高胜率带单员的「极值回踩+补1档拉均价」魔改成 1 分钟极速剥头皮：5m EMA 定方向，1m 布林/RSI6 极值挂 0.02% Maker 限价单；自动适配 12~14U×20x 至少开 1 张，止盈+3%/硬止损-6%（自带防毛刺最小呼吸空间，杜绝 $0.7 瞬间扫损刷手续费）。',
     defaultParams: {
       capitalCapUsdt: 14,
-      marginPct: 30,
+      marginPct: 65,
       leverage: 20,
-      stopLossPct: 3.0,
-      takeProfitPct: 1.0,
+      stopLossPct: 6.0,
+      takeProfitPct: 3.0,
       pctMode: 'capital',
       slPctMode: 'capital',
       tpPctMode: 'capital',
       autoSwitchOnLoss: true,
       maxHoldSec: 0,
-      cooldownSec: 10,
+      cooldownSec: 15,
       entryTtlSec: 25,
     },
   },
@@ -93,6 +93,44 @@ const STRATEGIES = [
       maxHoldSec: 0,
       cooldownSec: 15,
       entryTtlSec: 25,
+    },
+  },
+  {
+    id: 'xau_steady_scalp',
+    name: '⑥ 黄金稳健快频剥头皮 (15x低费Maker · 双周期顺势回踩 · 盈利抬保本)',
+    desc: '专为 14U 黄金(XAU)打造的稳健快频战法：50%×15x(≈28张，双边Maker费仅0.04U)，严格要求 15m+5m 双周期同向顺势 + 1m 回踩接针挂限价单(0.02%)；默认止盈+1.8%(走~$10.5落袋)/硬止损-3.5%(给足~$18呼吸空间不被毛刺扫损)，浮盈超+1.1%自动抬升保本止损，止损后自动冷静60秒防接飞刀。',
+    defaultParams: {
+      capitalCapUsdt: 14,
+      marginPct: 50,
+      leverage: 15,
+      stopLossPct: 3.5,
+      takeProfitPct: 1.8,
+      pctMode: 'capital',
+      slPctMode: 'capital',
+      tpPctMode: 'capital',
+      autoSwitchOnLoss: true,
+      maxHoldSec: 0,
+      cooldownSec: 20,
+      entryTtlSec: 35,
+    },
+  },
+  {
+    id: 'ict_fvg_gold',
+    name: '⑦ YouTube大神战法：ICT流动性扫损 + FVG缺口 + VWAP (高盈亏比1:2.4)',
+    desc: '复刻 YouTube 黄金区最火的 ICT/SMC + 机构 VWAP 战法：自动扫描 5m K 线假突破扫损留下的 FVG 失衡缺口与当日 VWAP 机构均价，等价格回踩缺口/VWAP 时 0.02% Maker 限价埋伏进场；默认止损-2.5% / 目标+6.0%（盈亏比1:2.4），浮盈超+2.0%自动抬升保本止损，专克黄金插针扫损！',
+    defaultParams: {
+      capitalCapUsdt: 14,
+      marginPct: 50,
+      leverage: 15,
+      stopLossPct: 2.5,
+      takeProfitPct: 6.0,
+      pctMode: 'capital',
+      slPctMode: 'capital',
+      tpPctMode: 'capital',
+      autoSwitchOnLoss: true,
+      maxHoldSec: 0,
+      cooldownSec: 20,
+      entryTtlSec: 60,
     },
   },
 ];
@@ -175,6 +213,9 @@ class StrategyRunner {
     this._lastLeaderDir = 'flat';
     this._lastCommanderCheckMs = 0;
     this._lastCommanderSwitchMs = 0;
+    this._lastCloseWasLoss = false;
+    this._breakevenArmed = false;
+    this._needInstantEntry = false;
   }
 
   _getMeta(instId) {
@@ -221,7 +262,19 @@ class StrategyRunner {
       usableBase = Math.min(realAvail, cap);
     }
     const maxSafe = usableBase / (1 + lev * feeRate + 1e-6);
-    return Math.min(maxSafe, usableBase * pct);
+    let targetMargin = Math.min(maxSafe, usableBase * pct);
+    // 智能 1 张保底：若按比例算出来的仓位略小于当前品种 1 张门槛（如 12U×20x 玩 ETH），但总可用额度够开 1 张，则自动补足到刚好开 1 张！
+    const instId = this.targetInstId || 'XAU-USDT-SWAP';
+    const tk = this.feed && this.feed.tickers[instId];
+    const meta = this._getMeta(instId);
+    if (tk && tk.last > 0 && meta.ctVal > 0) {
+      const oneContractUsd = tk.last * meta.ctVal;
+      const minMarginFor1 = (oneContractUsd * 1.06) / lev;
+      if (targetMargin * lev < oneContractUsd * 1.05 && maxSafe >= minMarginFor1) {
+        targetMargin = minMarginFor1;
+      }
+    }
+    return targetMargin;
   }
 
   async _recordClosedOutcome(netPnl) {
@@ -261,11 +314,27 @@ class StrategyRunner {
       }
 
       const nextMeta = STRATEGIES.find((s) => s.id === nextId) || STRATEGIES[1];
+      const keepCap = this.params.capitalCapUsdt;
+      const keepLev = Number(this.params.leverage) || nextMeta.defaultParams.leverage || 20;
+      let nextMarginPct = nextMeta.defaultParams.marginPct || 30;
+      const instId = this.targetInstId || 'XAU-USDT-SWAP';
+      const tk = this.feed && this.feed.tickers[instId];
+      const meta = this._getMeta(instId);
+      if (tk && tk.last > 0 && meta.ctVal > 0 && keepCap > 0) {
+        const oneContractUsd = tk.last * meta.ctVal;
+        const minPctFor1 = Math.ceil(((oneContractUsd * 1.06) / (keepCap * keepLev)) * 100);
+        if (minPctFor1 > nextMarginPct && minPctFor1 <= 95) {
+          nextMarginPct = nextMeta.id === 'martingale_14u' ? Math.min(50, minPctFor1) : minPctFor1;
+        }
+      }
       this.activeStrategyId = nextMeta.id;
       this.params = {
         ...nextMeta.defaultParams,
-        capitalCapUsdt: this.params.capitalCapUsdt,
+        capitalCapUsdt: keepCap,
+        leverage: keepLev,
+        marginPct: nextMarginPct,
         autoSwitchOnLoss: true,
+        aiAutoCommander: Boolean(this.params.aiAutoCommander),
         ...(nextMeta.id === 'custom_strategy' ? { customMode: nextCustomMode } : {}),
       };
       this._gridAnchor = 0;
@@ -344,6 +413,9 @@ class StrategyRunner {
     this._circuitPauseUntil = 0;
     this._lastCommanderCheckMs = Date.now();
     this._lastCommanderSwitchMs = Date.now();
+    this._lastCloseWasLoss = false;
+    this._breakevenArmed = false;
+    this._needInstantEntry = Boolean(this.params.instantEntryOnStart) && this.activeStrategyId !== 'copy_trader';
 
     this.running = true;
     if (this.ai) {
@@ -382,7 +454,7 @@ class StrategyRunner {
     this._activeTpPrice = 0;
     if (wasRunning && !silent) {
       this.engine.cancelOrdersByFilter(
-        (o) => o.source && (o.source.includes('黄金趋势20x') || o.source.includes('黄金剥头皮') || o.source.includes('黄金网格') || o.source.includes('模仿波段') || o.source.includes('模仿高胜率') || o.source.includes('真人跟单') || o.source.includes('马丁格尔'))
+        (o) => o.source && (o.source.includes('黄金趋势20x') || o.source.includes('黄金剥头皮') || o.source.includes('黄金网格') || o.source.includes('模仿波段') || o.source.includes('模仿高胜率') || o.source.includes('真人跟单') || o.source.includes('马丁格尔') || o.source.includes('黄金稳健剥头皮') || o.source.includes('ICT_FVG'))
       );
       this._lastSignal = '策略已手动停止（已撤销策略挂单）';
       this.engine.addLog('INFO', '自动策略已停止');
@@ -481,6 +553,80 @@ class StrategyRunner {
     this._lastSignal = `🤖 AI总控已自动切换至「${nextMeta.name.split(' ')[0]}」：${switchReason}`;
   }
 
+  /**
+   * ⚡ 启动立即开首单（用户主动勾选时触发一次）：立刻综合 15m/5m 均线 + Gemini AI 判定多空，直接贴盘口下 0.02% Maker 首单，后续止盈/止损/补仓全权交回原策略接管
+   */
+  async _tryInstantEntryOnStart() {
+    if (!this._needInstantEntry) return false;
+    const instId = this.targetInstId || 'XAU-USDT-SWAP';
+    const longPos = this.engine.state.positions[`${instId}:long`];
+    const shortPos = this.engine.state.positions[`${instId}:short`];
+    if ((longPos && longPos.qty > 1e-10) || (shortPos && shortPos.qty > 1e-10)) {
+      this._needInstantEntry = false;
+      return false;
+    }
+    const pending = this.engine.state.openOrders.find((o) => o.kind === 'open' && o.instId === instId);
+    if (pending) {
+      this._needInstantEntry = false;
+      return false;
+    }
+
+    const [c15, c5] = await Promise.all([
+      this.feed.getCandles(instId, '15m', 30),
+      this.feed.getCandles(instId, '5m', 30),
+    ]);
+    if (!c15 || c15.length < 22 || !c5 || c5.length < 22) return false;
+
+    const cl15 = c15.map((x) => x.c);
+    const cl5 = c5.map((x) => x.c);
+    const e9_15 = calcEMA(cl15, 9)[cl15.length - 1];
+    const e21_15 = calcEMA(cl15, 21)[cl15.length - 1];
+    const e9_5 = calcEMA(cl5, 9)[cl5.length - 1];
+    const e21_5 = calcEMA(cl5, 21)[cl5.length - 1];
+
+    let dir = (e9_15 >= e21_15 ? 1 : -1) + (e9_5 >= e21_5 ? 1 : -1) >= 0 ? 'long' : 'short';
+    let aiTag = '';
+    if (this.ai && this.ai.config && this.ai.config.enabled) {
+      let verdict = this.ai.getFreshVerdict(60);
+      if (!verdict && !this.ai.analyzing) {
+        try { verdict = await this.ai.analyzeNow(instId, false); } catch (_) {}
+      }
+      if (verdict && verdict.bias !== 'wait' && Number(verdict.confidence) >= 65) {
+        dir = verdict.bias;
+        aiTag = ` + AI看${dir === 'long' ? '多' : '空'}(${verdict.confidence}%)`;
+      }
+    }
+
+    const lev = Math.min(50, Math.max(1, Number(this.params.leverage) || 15));
+    const marginPct = Math.min(100, Math.max(5, Number(this.params.marginPct) || 30));
+    const useMargin = this._calcCappedMargin(marginPct, lev, 'taker');
+    if (useMargin < 0.45) {
+      this._needInstantEntry = false;
+      return false;
+    }
+
+    const dec = this._getMeta(instId).decimals;
+    const exec = this.feed.getSlippageExecution(instId, dir, useMargin * lev);
+    const fillPx = exec.fillPrice || (this.feed.tickers[instId]?.last || 0);
+    if (!fillPx || fillPx <= 0) return false;
+
+    this._needInstantEntry = false;
+    this.engine.openPosition({
+      instId,
+      direction: dir,
+      marginUsdt: useMargin,
+      leverage: lev,
+      price: fillPx,
+      slippageCost: exec.slippageCostUsdt,
+      orderType: 'taker',
+      source: `启动秒开·${dir === 'long' ? '多' : '空'}首单`,
+      tickers: this.feed.tickers,
+    });
+    this._lastSignal = `⚡ 启动立即研判(15m/5m${aiTag})，已市价秒成首单${dir === 'long' ? '开多' : '开空'} @ ${fillPx.toFixed(dec)} (${useMargin.toFixed(2)}U × ${lev}x)`;
+    this.engine.addLog('INFO', `[⚡启动秒开] 立即判定${dir === 'long' ? '做多' : '做空'}(15m/5m${aiTag})，已市价秒成首单 @ ${fillPx.toFixed(dec)}`);
+    return true;
+  }
+
   async _safeTick() {
     if (!this.running || this._ticking) return;
     if (this._circuitPauseUntil > Date.now()) {
@@ -491,12 +637,17 @@ class StrategyRunner {
     this._ticking = true;
     try {
       await this._maybeRunAiCommander();
+      if (await this._tryInstantEntryOnStart()) return;
       if (this.activeStrategyId === 'copy_trader') {
         await this._runCopyTrader();
       } else if (this.activeStrategyId === 'mimic_pro_swing') {
         await this._runMimicProSwing();
       } else if (this.activeStrategyId === 'martingale_14u') {
         await this._runMartingale14u();
+      } else if (this.activeStrategyId === 'xau_steady_scalp') {
+        await this._runXauSteadyScalp();
+      } else if (this.activeStrategyId === 'ict_fvg_gold') {
+        await this._runIctFvgGold();
       } else if (this.activeStrategyId === 'custom_strategy') {
         if ((this.params.customMode || 'grid') === 'grid') {
           await this._runXauGrid();
@@ -732,6 +883,9 @@ class StrategyRunner {
         const allowLoss = Math.min(margin * 0.85, Math.max(qty * entry * 0.0005, targetSlUsdt - openFee - qty * entry * 0.0005 - fundingPaid));
         slDelta = allowLoss / Math.max(qty, 1e-9);
       }
+      // 防毛刺最小呼吸空间：至少保留 0.25% 价格波动空间（例如 ETH 至少 ~$3.5，防止 20x/30x 被 $0.7 瞬间扫损白交手续费）
+      const minBreathDelta = entry * 0.0025;
+      slDelta = Math.max(slDelta, minBreathDelta);
       const tpPrice = this._roundPx(dir === 'long' ? entry + tpDelta : entry - tpDelta, instId);
       const slPrice = this._roundPx(dir === 'long' ? entry - slDelta : entry + slDelta, instId);
       this._activeTpPrice = tpPrice;
@@ -1042,6 +1196,9 @@ class StrategyRunner {
         slDelta = allowLoss / Math.max(qty, 1e-9);
       }
 
+      // 防毛刺最小呼吸空间：至少保留 0.25% 价格波动空间（例如 ETH 至少 ~$3.5，防止 20x/30x 被 $0.7 瞬间扫损白交手续费）
+      const minBreathDelta = entry * 0.0025;
+      slDelta = Math.max(slDelta, minBreathDelta);
       const tpPrice = this._roundPx(dir === 'long' ? entry + tpDelta : entry - tpDelta, instId);
       const slPrice = this._roundPx(dir === 'long' ? entry - slDelta : entry + slDelta, instId);
       this._activeTpPrice = tpPrice;
@@ -1292,6 +1449,565 @@ class StrategyRunner {
       source: '马丁格尔·第1档回踩接针首仓',
     });
     this._lastSignal = `顺15m趋势挂回踩接针限价${sigDir === 'long' ? '开多' : '开空'} @ ${makerPx.toFixed(dec)} (${sigDir === 'long' ? '低于现价等回踩' : '高于现价等反抽'} · ${firstMargin.toFixed(2)}U × ${lev}x)`;
+  }
+
+  /**
+   * ⑥ 黄金稳健快频剥头皮：15m+5m 双周期同向顺势 + 1m 回踩接针 Maker(0.02%) + 盈利自动抬保本 + 止损后60秒防接飞刀冷静期
+   */
+  async _runXauSteadyScalp() {
+    const instId = this.targetInstId || 'XAU-USDT-SWAP';
+    const dec = this._getMeta(instId).decimals;
+    const tickSz = this._getMeta(instId).tickSz;
+    const lev = Math.min(50, Math.max(1, Number(this.params.leverage) || 15));
+    const marginPct = Math.min(100, Math.max(10, Number(this.params.marginPct) || 50));
+    const slPct = Math.max(0.5, Number(this.params.stopLossPct) || 3.5);
+    const tpPct = Math.max(0.3, Number(this.params.takeProfitPct) || 1.8);
+    const slMode = this.params.slPctMode || this.params.pctMode || 'capital';
+    const tpMode = this.params.tpPctMode || this.params.pctMode || 'capital';
+    const baseCooldownMs = Math.max(10, Number(this.params.cooldownSec) || 20) * 1000;
+    const entryTtlSec = Math.max(20, Number(this.params.entryTtlSec) || 35);
+
+    const longPos = this.engine.state.positions[`${instId}:long`];
+    const shortPos = this.engine.state.positions[`${instId}:short`];
+    const activePos = (longPos && longPos.qty > 1e-10)
+      ? longPos
+      : ((shortPos && shortPos.qty > 1e-10) ? shortPos : null);
+
+    if (this._hadPosLastTick && !activePos && this._lastCloseMs === 0) {
+      this._lastCloseMs = Date.now();
+      this._lastCloseWasLoss = false; // 限价止盈自动成交
+      this._breakevenArmed = false;
+      this._peakNetPnlPct = 0;
+      this._activeTpPrice = 0;
+      this._activeSlPrice = 0;
+    }
+    if (!activePos) {
+      this._activeTpPrice = 0;
+      this._activeSlPrice = 0;
+      this._breakevenArmed = false;
+    }
+    this._hadPosLastTick = !!activePos;
+
+    // 1) 持仓管理：0.02% Maker 限价止盈 + 盈利超 +1.1% 自动抬升保本止损 + 充足呼吸空间硬止损
+    if (activePos) {
+      this._lastCloseMs = 0;
+      const dir = activePos.direction;
+      const entry = activePos.avgEntry;
+      const qty = activePos.qty;
+      const margin = activePos.margin;
+      const openFee = activePos.openFee || 0;
+      const fundingPaid = activePos.fundingPaid || 0;
+      const totalCapital = this._getEffectiveCapital(margin, openFee);
+
+      const feePerUnit = (openFee + qty * entry * 0.0002 + fundingPaid) / Math.max(qty, 1e-9);
+      const takerFeePerUnit = (openFee + qty * entry * 0.0005 + fundingPaid) / Math.max(qty, 1e-9);
+      let tpDelta = 0;
+      if (tpMode === 'price') tpDelta = entry * (tpPct / 100) + feePerUnit;
+      else if (tpMode === 'roe') tpDelta = (margin * (tpPct / 100)) / Math.max(qty, 1e-9) + feePerUnit;
+      else tpDelta = (totalCapital * (tpPct / 100)) / Math.max(qty, 1e-9) + feePerUnit;
+
+      let slDelta = 0;
+      if (slMode === 'price') {
+        slDelta = Math.max(takerFeePerUnit, entry * (slPct / 100));
+      } else if (slMode === 'roe') {
+        const allowLoss = Math.min(margin * 0.85, Math.max(qty * entry * 0.0005, margin * (slPct / 100) - openFee - qty * entry * 0.0005 - fundingPaid));
+        slDelta = allowLoss / Math.max(qty, 1e-9);
+      } else {
+        const targetSlUsdt = totalCapital * (slPct / 100);
+        const allowLoss = Math.min(margin * 0.85, Math.max(qty * entry * 0.0005, targetSlUsdt - openFee - qty * entry * 0.0005 - fundingPaid));
+        slDelta = allowLoss / Math.max(qty, 1e-9);
+      }
+      // 至少保留 0.30% 呼吸空间（黄金约 $11），杜绝被毛刺洗损
+      slDelta = Math.max(slDelta, entry * 0.0030);
+
+      const closeSide = dir === 'long' ? 'short' : 'long';
+      const curPx = this.feed.getExecutionPrice(instId, closeSide) || (this.feed.tickers[instId]?.last || entry);
+      const rawPnl = dir === 'long' ? (curPx - entry) * qty : (entry - curPx) * qty;
+      const netPnlMaker = rawPnl - openFee - qty * curPx * 0.0002 - fundingPaid;
+      const netPnlTaker = rawPnl - openFee - qty * curPx * 0.0005 - fundingPaid;
+      const capPct = totalCapital > 0 ? (netPnlMaker / totalCapital) * 100 : 0;
+      const takerCapPct = totalCapital > 0 ? (netPnlTaker / totalCapital) * 100 : 0;
+
+      // 盈利超过止盈目标 60%（且至少 +1.0%）后，自动将硬止损上移/下移至「保本+手续费」位，绝不从赚钱变亏钱！
+      const beTrigger = Math.max(1.0, tpPct * 0.60);
+      if (takerCapPct >= beTrigger) {
+        this._breakevenArmed = true;
+      }
+
+      const tpPrice = this._roundPx(dir === 'long' ? entry + tpDelta : entry - tpDelta, instId);
+      const rawSlPrice = this._roundPx(dir === 'long' ? entry - slDelta : entry + slDelta, instId);
+      const bePx = this._roundPx(dir === 'long' ? entry + takerFeePerUnit * 1.15 : entry - takerFeePerUnit * 1.15, instId);
+      const slPrice = this._breakevenArmed ? bePx : rawSlPrice;
+      this._activeTpPrice = tpPrice;
+      this._activeSlPrice = slPrice;
+
+      const hasTpOrder = this.engine.state.openOrders.some(
+        (o) => o.kind === 'tp' && o.instId === instId && o.direction === dir
+      );
+      if (!hasTpOrder) {
+        try {
+          this.engine.placeLimitOrder({
+            instId,
+            kind: 'tp',
+            direction: dir,
+            limitPrice: tpPrice,
+            leverage: activePos.leverage,
+            ratio: 1,
+            ttlSec: 0,
+            source: `黄金稳健剥头皮·限价止盈(+${tpPct}%)`,
+          });
+        } catch (_) {}
+      }
+
+      const hitSl = (dir === 'long' && curPx <= slPrice) || (dir === 'short' && curPx >= slPrice);
+      const aiExitReason = this._checkAiReversalExit(activePos, curPx);
+      const holdSec = Math.floor((Date.now() - (activePos.openedAt || Date.now())) / 1000);
+      const holdTxt = holdSec >= 60 ? `${Math.floor(holdSec / 60)}分${holdSec % 60}秒` : `${holdSec}秒`;
+      const beTag = this._breakevenArmed ? ' · 🛡️已锁保本' : '';
+      this._lastSignal = `稳健剥头皮持仓(${dir === 'long' ? '多' : '空'} ${activePos.leverage}x · ${holdTxt}${beTag}) | 净盈亏 ${netPnlMaker >= 0 ? '+' : ''}${netPnlMaker.toFixed(2)}U (${capPct >= 0 ? '+' : ''}${capPct.toFixed(2)}%) | 限价止盈 ${tpPrice} / ${this._breakevenArmed ? '保本线' : '硬止损'} ${slPrice}`;
+
+      if (hitSl || aiExitReason) {
+        this.engine.cancelOrdersByFilter((o) => o.instId === instId && o.kind === 'tp', true);
+        if (aiExitReason && this.ai && this.ai.lastAnalysis) this._lastAiCloseTs = this.ai.lastAnalysis.ts;
+        const closeExec = this.feed.getSlippageExecution(instId, closeSide, qty * curPx);
+        const tag = hitSl
+          ? (this._breakevenArmed ? '黄金稳健剥头皮·保本离场' : `黄金稳健剥头皮·硬止损(-${slPct}%)`)
+          : 'Gemini AI·稳健剥头皮反转撤退';
+        const trade = this.engine.closePosition({
+          instId,
+          direction: dir,
+          ratio: 1,
+          price: closeExec.fillPrice || curPx,
+          slippageCost: closeExec.slippageCostUsdt,
+          orderType: 'taker',
+          source: tag,
+          tickers: this.feed.tickers,
+        });
+        this._lastCloseMs = Date.now();
+        this._lastCloseWasLoss = trade.pnl < 0;
+        this._hadPosLastTick = false;
+        this._breakevenArmed = false;
+        this._activeTpPrice = 0;
+        this._activeSlPrice = 0;
+        this._lastSignal = `${tag}平仓 @ ${trade.price.toFixed(dec)}（${trade.pnl < 0 ? '止损后强制冷静60s防接飞刀' : '已安全离场'}）`;
+        await this._recordClosedOutcome(trade.pnl);
+      }
+      return;
+    }
+
+    // 2) 检查在途限价接针单
+    const pendingOpen = this.engine.state.openOrders.find(
+      (o) => o.kind === 'open' && o.instId === instId && o.source && o.source.includes('黄金稳健剥头皮')
+    );
+    if (pendingOpen) {
+      const left = pendingOpen.expireAt ? Math.max(0, Math.ceil((pendingOpen.expireAt - Date.now()) / 1000)) : 0;
+      this._lastSignal = `黄金稳健剥头皮限价${pendingOpen.direction === 'long' ? '接多' : '接空'}排队 @ ${pendingOpen.limitPrice.toFixed(dec)} (${left}s，0.02%低费)`;
+      return;
+    }
+
+    // 3) 冷静期（止损后强制 60 秒冷静，防止连续接飞刀；止盈后正常 20 秒继续）
+    const needCooldown = this._lastCloseWasLoss ? Math.max(60000, baseCooldownMs) : baseCooldownMs;
+    const elapsed = Date.now() - this._lastCloseMs;
+    if (this._lastCloseMs > 0 && elapsed < needCooldown) {
+      this._lastSignal = `${this._lastCloseWasLoss ? '止损防接飞刀冷静中' : '止盈后冷静中'} (${Math.ceil((needCooldown - elapsed) / 1000)}s)...`;
+      return;
+    }
+
+    // 4) 15m + 5m 双周期同向顺势 + 1m 回踩接针信号
+    const [c15, c5, c1] = await Promise.all([
+      this.feed.getCandles(instId, '15m', 35),
+      this.feed.getCandles(instId, '5m', 35),
+      this.feed.getCandles(instId, '1m', 30),
+    ]);
+    if (!c15 || c15.length < 22 || !c5 || c5.length < 22 || !c1 || c1.length < 22) {
+      this._lastSignal = '15m/5m/1m K 线加载中...';
+      return;
+    }
+    const cl15 = c15.map((x) => x.c);
+    const cl5 = c5.map((x) => x.c);
+    const cl1 = c1.map((x) => x.c);
+
+    const e9_15 = calcEMA(cl15, 9)[cl15.length - 1];
+    const e21_15 = calcEMA(cl15, 21)[cl15.length - 1];
+    const d15 = e21_15 > 0 ? ((e9_15 - e21_15) / e21_15) * 100 : 0;
+
+    const e9_5 = calcEMA(cl5, 9)[cl5.length - 1];
+    const e21_5 = calcEMA(cl5, 21)[cl5.length - 1];
+    const d5 = e21_5 > 0 ? ((e9_5 - e21_5) / e21_5) * 100 : 0;
+
+    const px = cl1[cl1.length - 1];
+    const ema9_1 = calcEMA(cl1, 9)[cl1.length - 1];
+    const bb1 = calcBollinger(cl1, 20, 2);
+    const rsi6 = calcRSI(cl1, 6);
+    const bbRange = bb1.upper - bb1.lower;
+    const bbPos1 = bbRange > 1e-9 ? (px - bb1.lower) / bbRange : 0.5;
+
+    const dualBull = d15 >= 0.015 && d5 >= 0.01;
+    const dualBear = d15 <= -0.015 && d5 <= -0.01;
+    const trendTxt = dualBull ? '15m+5m双多共振' : (dualBear ? '15m+5m双空共振' : '15m/5m方向分歧(观望)');
+    this._trendSummary = `${trendTxt} | 1m布林=${(bbPos1 * 100).toFixed(0)}%(宽${bb1.widthPct.toFixed(2)}%) | 1m RSI6=${rsi6.toFixed(1)} | EMA9=${ema9_1.toFixed(dec)}`;
+
+    if (bb1.widthPct < 0.08) {
+      this._lastSignal = `1m 极低波动休眠(布林宽${bb1.widthPct.toFixed(2)}%<0.08%)，不刷手续费`;
+      return;
+    }
+
+    if (!dualBull && !dualBear) {
+      this._lastSignal = `15m(${d15 >= 0 ? '+' : ''}${d15.toFixed(2)}%)与5m(${d5 >= 0 ? '+' : ''}${d5.toFixed(2)}%)尚未同向共振，空仓等待顺势大概率机会`;
+      return;
+    }
+
+    let sigDir = null;
+    if (dualBull) {
+      if ((bbPos1 <= 0.48 && rsi6 <= 46) || (px <= ema9_1 && rsi6 <= 48)) {
+        sigDir = 'long';
+      } else {
+        const tgt = this._roundPx(Math.min(ema9_1, bb1.mid), instId);
+        this._lastSignal = `15m+5m双多共振，等 1m 回踩至 ≤ ${tgt.toFixed(dec)} 且 RSI6 ≤ 46 (当前${rsi6.toFixed(1)}) 立刻挂接针多单`;
+        return;
+      }
+    } else if (dualBear) {
+      if ((bbPos1 >= 0.52 && rsi6 >= 54) || (px >= ema9_1 && rsi6 >= 52)) {
+        sigDir = 'short';
+      } else {
+        const tgt = this._roundPx(Math.max(ema9_1, bb1.mid), instId);
+        this._lastSignal = `15m+5m双空共振，等 1m 反抽至 ≥ ${tgt.toFixed(dec)} 且 RSI6 ≥ 54 (当前${rsi6.toFixed(1)}) 立刻挂接针空单`;
+        return;
+      }
+    }
+
+    if (this.ai && this.ai.config && this.ai.config.enabled && this.ai.config.gateStrategy) {
+      let verdict = this.ai.getFreshVerdict(60);
+      if (!verdict && !this.ai.analyzing) {
+        try { verdict = await this.ai.analyzeNow(instId, false); } catch (_) {}
+      }
+      if (verdict && verdict.bias !== 'wait' && verdict.bias !== sigDir && verdict.confidence >= 75) {
+        this._lastSignal = `AI 强反向拦截(${verdict.confidence}%)，暂不接${sigDir === 'long' ? '多' : '空'}`;
+        return;
+      }
+    }
+
+    const useMargin = this._calcCappedMargin(marginPct, lev, 'maker');
+    if (useMargin < 0.5) return;
+    const book = this.feed.books[instId];
+    const tk = this.feed.tickers[instId];
+    const bid1 = (book && book.bids && book.bids[0]) ? book.bids[0][0] : (tk ? tk.bidPx : 0);
+    const ask1 = (book && book.asks && book.asks[0]) ? book.asks[0][0] : (tk ? tk.askPx : 0);
+    if (!bid1 || !ask1) return;
+
+    const makerPx = sigDir === 'long'
+      ? this._roundPx(bid1 - tickSz, instId)
+      : this._roundPx(ask1 + tickSz, instId);
+
+    this._breakevenArmed = false;
+    this.engine.placeLimitOrder({
+      instId,
+      kind: 'open',
+      direction: sigDir,
+      limitPrice: makerPx,
+      marginUsdt: useMargin,
+      leverage: lev,
+      ttlSec: entryTtlSec,
+      source: '黄金稳健剥头皮·双周期顺势接针',
+    });
+    this._lastSignal = `15m+5m双周期共振，已挂 0.02% Maker 限价${sigDir === 'long' ? '开多' : '开空'} @ ${makerPx.toFixed(dec)} (${useMargin.toFixed(2)}U × ${lev}x)`;
+  }
+
+  /**
+   * ⑦ YouTube 大神战法：ICT 流动性扫损 + 5m FVG 失衡缺口回归 + 机构 VWAP 均价回踩（高盈亏比 1:2.4 + 盈利抬保本）
+   */
+  async _runIctFvgGold() {
+    const instId = this.targetInstId || 'XAU-USDT-SWAP';
+    const dec = this._getMeta(instId).decimals;
+    const tickSz = this._getMeta(instId).tickSz;
+    const lev = Math.min(50, Math.max(1, Number(this.params.leverage) || 15));
+    const marginPct = Math.min(100, Math.max(10, Number(this.params.marginPct) || 50));
+    const slPct = Math.max(0.5, Number(this.params.stopLossPct) || 2.5);
+    const tpPct = Math.max(0.5, Number(this.params.takeProfitPct) || 6.0);
+    const slMode = this.params.slPctMode || this.params.pctMode || 'capital';
+    const tpMode = this.params.tpPctMode || this.params.pctMode || 'capital';
+    const baseCooldownMs = Math.max(10, Number(this.params.cooldownSec) || 20) * 1000;
+    const entryTtlSec = Math.max(30, Number(this.params.entryTtlSec) || 60);
+
+    const longPos = this.engine.state.positions[`${instId}:long`];
+    const shortPos = this.engine.state.positions[`${instId}:short`];
+    const activePos = (longPos && longPos.qty > 1e-10)
+      ? longPos
+      : ((shortPos && shortPos.qty > 1e-10) ? shortPos : null);
+
+    if (this._hadPosLastTick && !activePos && this._lastCloseMs === 0) {
+      this._lastCloseMs = Date.now();
+      this._lastCloseWasLoss = false;
+      this._breakevenArmed = false;
+      this._activeTpPrice = 0;
+      this._activeSlPrice = 0;
+    }
+    if (!activePos) {
+      this._activeTpPrice = 0;
+      this._activeSlPrice = 0;
+      this._breakevenArmed = false;
+    }
+    this._hadPosLastTick = !!activePos;
+
+    // 1) 持仓管理：高盈亏比 0.02% Maker 限价止盈 + 盈利超 +2.0% 自动抬保本 + 硬止损
+    if (activePos) {
+      this._lastCloseMs = 0;
+      const dir = activePos.direction;
+      const entry = activePos.avgEntry;
+      const qty = activePos.qty;
+      const margin = activePos.margin;
+      const openFee = activePos.openFee || 0;
+      const fundingPaid = activePos.fundingPaid || 0;
+      const totalCapital = this._getEffectiveCapital(margin, openFee);
+
+      const feePerUnit = (openFee + qty * entry * 0.0002 + fundingPaid) / Math.max(qty, 1e-9);
+      const takerFeePerUnit = (openFee + qty * entry * 0.0005 + fundingPaid) / Math.max(qty, 1e-9);
+      let tpDelta = 0;
+      if (tpMode === 'price') tpDelta = entry * (tpPct / 100) + feePerUnit;
+      else if (tpMode === 'roe') tpDelta = (margin * (tpPct / 100)) / Math.max(qty, 1e-9) + feePerUnit;
+      else tpDelta = (totalCapital * (tpPct / 100)) / Math.max(qty, 1e-9) + feePerUnit;
+
+      let slDelta = 0;
+      if (slMode === 'price') {
+        slDelta = Math.max(takerFeePerUnit, entry * (slPct / 100));
+      } else if (slMode === 'roe') {
+        const allowLoss = Math.min(margin * 0.85, Math.max(qty * entry * 0.0005, margin * (slPct / 100) - openFee - qty * entry * 0.0005 - fundingPaid));
+        slDelta = allowLoss / Math.max(qty, 1e-9);
+      } else {
+        const targetSlUsdt = totalCapital * (slPct / 100);
+        const allowLoss = Math.min(margin * 0.85, Math.max(qty * entry * 0.0005, targetSlUsdt - openFee - qty * entry * 0.0005 - fundingPaid));
+        slDelta = allowLoss / Math.max(qty, 1e-9);
+      }
+      slDelta = Math.max(slDelta, entry * 0.0025);
+
+      const closeSide = dir === 'long' ? 'short' : 'long';
+      const curPx = this.feed.getExecutionPrice(instId, closeSide) || (this.feed.tickers[instId]?.last || entry);
+      const rawPnl = dir === 'long' ? (curPx - entry) * qty : (entry - curPx) * qty;
+      const netPnlMaker = rawPnl - openFee - qty * curPx * 0.0002 - fundingPaid;
+      const netPnlTaker = rawPnl - openFee - qty * curPx * 0.0005 - fundingPaid;
+      const capPct = totalCapital > 0 ? (netPnlMaker / totalCapital) * 100 : 0;
+      const takerCapPct = totalCapital > 0 ? (netPnlTaker / totalCapital) * 100 : 0;
+
+      // 盈利超过止盈目标 35%（至少 +1.8%）自动锁保本，让高盈亏比单子无风险博大肉！
+      const beTrigger = Math.max(1.8, tpPct * 0.35);
+      if (takerCapPct >= beTrigger) this._breakevenArmed = true;
+
+      const tpPrice = this._roundPx(dir === 'long' ? entry + tpDelta : entry - tpDelta, instId);
+      const rawSlPrice = this._roundPx(dir === 'long' ? entry - slDelta : entry + slDelta, instId);
+      const bePx = this._roundPx(dir === 'long' ? entry + takerFeePerUnit * 1.15 : entry - takerFeePerUnit * 1.15, instId);
+      const slPrice = this._breakevenArmed ? bePx : rawSlPrice;
+      this._activeTpPrice = tpPrice;
+      this._activeSlPrice = slPrice;
+
+      const hasTpOrder = this.engine.state.openOrders.some(
+        (o) => o.kind === 'tp' && o.instId === instId && o.direction === dir
+      );
+      if (!hasTpOrder) {
+        try {
+          this.engine.placeLimitOrder({
+            instId,
+            kind: 'tp',
+            direction: dir,
+            limitPrice: tpPrice,
+            leverage: activePos.leverage,
+            ratio: 1,
+            ttlSec: 0,
+            source: `ICT_FVG·限价止盈(+${tpPct}%)`,
+          });
+        } catch (_) {}
+      }
+
+      const hitSl = (dir === 'long' && curPx <= slPrice) || (dir === 'short' && curPx >= slPrice);
+      const aiExitReason = this._checkAiReversalExit(activePos, curPx);
+      const holdSec = Math.floor((Date.now() - (activePos.openedAt || Date.now())) / 1000);
+      const holdTxt = holdSec >= 60 ? `${Math.floor(holdSec / 60)}分${holdSec % 60}秒` : `${holdSec}秒`;
+      const beTag = this._breakevenArmed ? ' · 🛡️已锁保本' : '';
+      this._lastSignal = `ICT/FVG持仓(${dir === 'long' ? '多' : '空'} ${activePos.leverage}x · ${holdTxt}${beTag}) | 净盈亏 ${netPnlMaker >= 0 ? '+' : ''}${netPnlMaker.toFixed(2)}U (${capPct >= 0 ? '+' : ''}${capPct.toFixed(2)}%) | 止盈 ${tpPrice} / ${this._breakevenArmed ? '保本线' : '硬止损'} ${slPrice}`;
+
+      if (hitSl || aiExitReason) {
+        this.engine.cancelOrdersByFilter((o) => o.instId === instId && o.kind === 'tp', true);
+        if (aiExitReason && this.ai && this.ai.lastAnalysis) this._lastAiCloseTs = this.ai.lastAnalysis.ts;
+        const closeExec = this.feed.getSlippageExecution(instId, closeSide, qty * curPx);
+        const tag = hitSl
+          ? (this._breakevenArmed ? 'ICT_FVG·保本安全离场' : `ICT_FVG·硬止损(-${slPct}%)`)
+          : 'Gemini AI·ICT反转撤退';
+        const trade = this.engine.closePosition({
+          instId,
+          direction: dir,
+          ratio: 1,
+          price: closeExec.fillPrice || curPx,
+          slippageCost: closeExec.slippageCostUsdt,
+          orderType: 'taker',
+          source: tag,
+          tickers: this.feed.tickers,
+        });
+        this._lastCloseMs = Date.now();
+        this._lastCloseWasLoss = trade.pnl < 0;
+        this._hadPosLastTick = false;
+        this._breakevenArmed = false;
+        this._activeTpPrice = 0;
+        this._activeSlPrice = 0;
+        this._lastSignal = `${tag}平仓 @ ${trade.price.toFixed(dec)}`;
+        await this._recordClosedOutcome(trade.pnl);
+      }
+      return;
+    }
+
+    // 2) 在途 FVG/VWAP 限价埋伏单
+    const pendingOpen = this.engine.state.openOrders.find(
+      (o) => o.kind === 'open' && o.instId === instId && o.source && o.source.includes('ICT_FVG')
+    );
+    if (pendingOpen) {
+      const left = pendingOpen.expireAt ? Math.max(0, Math.ceil((pendingOpen.expireAt - Date.now()) / 1000)) : 0;
+      this._lastSignal = `ICT/FVG 限价${pendingOpen.direction === 'long' ? '接多' : '接空'}埋伏中 @ ${pendingOpen.limitPrice.toFixed(dec)} (${left}s)`;
+      return;
+    }
+
+    // 3) 冷静期（止损后强制冷静 60 秒）
+    const needCooldown = this._lastCloseWasLoss ? Math.max(60000, baseCooldownMs) : baseCooldownMs;
+    const elapsed = Date.now() - this._lastCloseMs;
+    if (this._lastCloseMs > 0 && elapsed < needCooldown) {
+      this._lastSignal = `ICT/FVG 冷静观察中 (${Math.ceil((needCooldown - elapsed) / 1000)}s)...`;
+      return;
+    }
+
+    // 4) 拉取 5m(60根算VWAP+流动性扫损+FVG缺口) 与 1m(30根算精细回踩RSI)
+    const [c5, c1] = await Promise.all([
+      this.feed.getCandles(instId, '5m', 60),
+      this.feed.getCandles(instId, '1m', 30),
+    ]);
+    if (!c5 || c5.length < 25 || !c1 || c1.length < 18) {
+      this._lastSignal = 'ICT 5m/1m K 线加载中...';
+      return;
+    }
+
+    // 计算近 5 小时机构成交量加权均价 VWAP
+    let pvSum = 0; let vSum = 0;
+    for (const k of c5) {
+      const tp = (k.h + k.l + k.c) / 3;
+      const v = Math.max(0.0001, Number(k.vol) || 1);
+      pvSum += tp * v;
+      vSum += v;
+    }
+    const vwap = vSum > 0 ? pvSum / vSum : c5[c5.length - 1].c;
+    const cl5 = c5.map((x) => x.c);
+    const e9_5 = calcEMA(cl5, 9)[cl5.length - 1];
+    const e21_5 = calcEMA(cl5, 21)[cl5.length - 1];
+    const cl1 = c1.map((x) => x.c);
+    const curPx = cl1[cl1.length - 1];
+    const rsi1 = calcRSI(cl1, 6);
+
+    // 扫描最近 12 根已完成 5m K 线，寻找最新的未回补看涨/看跌 FVG 缺口（含流动性扫损判定）
+    let bullFvg = null;
+    let bearFvg = null;
+    const n5 = c5.length;
+    const scanStart = Math.max(16, n5 - 14);
+    for (let i = n5 - 2; i >= scanStart; i--) {
+      const k0 = c5[i - 2];
+      const k1 = c5[i - 1];
+      const k2 = c5[i];
+      if (!k0 || !k1 || !k2) continue;
+
+      // 检查前 12 根局部高低点，判断 k0/k1 是否先做了假突破扫损（Liquidity Sweep）
+      let prevLow = Infinity; let prevHigh = -Infinity;
+      for (let j = Math.max(0, i - 14); j < i - 2; j++) {
+        if (c5[j].l < prevLow) prevLow = c5[j].l;
+        if (c5[j].h > prevHigh) prevHigh = c5[j].h;
+      }
+
+      if (!bullFvg && k2.l > k0.h && (k2.l - k0.h) / Math.max(1e-9, k1.c) >= 0.00035) {
+        const sweptLow = Math.min(k0.l, k1.l) <= prevLow * 1.0002;
+        if (curPx >= k0.h * 0.9985) {
+          bullFvg = { low: k0.h, high: k2.l, mid: (k0.h + k2.l) / 2, swept: sweptLow };
+        }
+      }
+      if (!bearFvg && k2.h < k0.l && (k0.l - k2.h) / Math.max(1e-9, k1.c) >= 0.00035) {
+        const sweptHigh = Math.max(k0.h, k1.h) >= prevHigh * 0.9998;
+        if (curPx <= k0.l * 1.0015) {
+          bearFvg = { low: k2.h, high: k0.l, mid: (k2.h + k0.l) / 2, swept: sweptHigh };
+        }
+      }
+      if (bullFvg && bearFvg) break;
+    }
+
+    const vwapPos = curPx >= vwap ? 'VWAP上方(偏多)' : 'VWAP下方(偏空)';
+    const fvgHint = bullFvg
+      ? `看涨FVG[${bullFvg.low.toFixed(dec)}~${bullFvg.high.toFixed(dec)}${bullFvg.swept ? '·已扫低' : ''}]`
+      : (bearFvg ? `看跌FVG[${bearFvg.low.toFixed(dec)}~${bearFvg.high.toFixed(dec)}${bearFvg.swept ? '·已扫高' : ''}]` : '暂未出现5m FVG缺口');
+    this._trendSummary = `机构VWAP=${vwap.toFixed(dec)}(${vwapPos}) | ${fvgHint} | 1m RSI6=${rsi1.toFixed(1)}`;
+
+    let sigDir = null;
+    let entryTag = '';
+    let targetLimitPx = 0;
+
+    // 优先 1：价格回踩进 5m FVG 失衡缺口区（配扫损或 VWAP 顺势共振）
+    if (bullFvg && (bullFvg.swept || curPx >= vwap * 0.9992) && curPx <= bullFvg.high * 1.0005 && curPx >= bullFvg.low * 0.9992) {
+      sigDir = 'long';
+      entryTag = bullFvg.swept ? 'ICT_FVG·扫低流动性+缺口回踩开多' : 'ICT_FVG·顺VWAP缺口回踩开多';
+      targetLimitPx = bullFvg.mid;
+    } else if (bearFvg && (bearFvg.swept || curPx <= vwap * 1.0008) && curPx >= bearFvg.low * 0.9995 && curPx <= bearFvg.high * 1.0008) {
+      sigDir = 'short';
+      entryTag = bearFvg.swept ? 'ICT_FVG·扫高流动性+缺口反抽开空' : 'ICT_FVG·顺VWAP缺口反抽开空';
+      targetLimitPx = bearFvg.mid;
+    } else if (e9_5 > e21_5 && curPx >= vwap * 0.9995 && curPx <= vwap * 1.0012 && rsi1 <= 44) {
+      // 优先 2：无活跃 FVG 时，执行机构 VWAP 均价回踩多单
+      sigDir = 'long';
+      entryTag = 'ICT_FVG·机构VWAP均价回踩开多';
+      targetLimitPx = vwap;
+    } else if (e9_5 < e21_5 && curPx <= vwap * 1.0005 && curPx >= vwap * 0.9988 && rsi1 >= 56) {
+      // 优先 2：无活跃 FVG 时，执行机构 VWAP 均价反抽空单
+      sigDir = 'short';
+      entryTag = 'ICT_FVG·机构VWAP均价反抽开空';
+      targetLimitPx = vwap;
+    }
+
+    if (!sigDir) {
+      if (bullFvg && curPx > bullFvg.high) {
+        this._lastSignal = `已锁定看涨FVG缺口[${bullFvg.low.toFixed(dec)}~${bullFvg.high.toFixed(dec)}]，现价 ${curPx.toFixed(dec)}，等回踩至 ≤ ${bullFvg.high.toFixed(dec)} 自动埋伏接多`;
+      } else if (bearFvg && curPx < bearFvg.low) {
+        this._lastSignal = `已锁定看跌FVG缺口[${bearFvg.low.toFixed(dec)}~${bearFvg.high.toFixed(dec)}]，现价 ${curPx.toFixed(dec)}，等反抽至 ≥ ${bearFvg.low.toFixed(dec)} 自动埋伏接空`;
+      } else {
+        this._lastSignal = `扫描 5m FVG 缺口与机构 VWAP(${vwap.toFixed(dec)})：现价 ${curPx.toFixed(dec)}，等回踩 VWAP 或形成新 FVG 缺口立刻出手`;
+      }
+      return;
+    }
+
+    if (this.ai && this.ai.config && this.ai.config.enabled && this.ai.config.gateStrategy) {
+      let verdict = this.ai.getFreshVerdict(60);
+      if (!verdict && !this.ai.analyzing) {
+        try { verdict = await this.ai.analyzeNow(instId, false); } catch (_) {}
+      }
+      if (verdict && verdict.bias !== 'wait' && verdict.bias !== sigDir && verdict.confidence >= 75) {
+        this._lastSignal = `AI 强反向拦截(${verdict.confidence}%)，暂不接${sigDir === 'long' ? '多' : '空'}`;
+        return;
+      }
+    }
+
+    const useMargin = this._calcCappedMargin(marginPct, lev, 'maker');
+    if (useMargin < 0.5) return;
+    const book = this.feed.books[instId];
+    const tk = this.feed.tickers[instId];
+    const bid1 = (book && book.bids && book.bids[0]) ? book.bids[0][0] : (tk ? tk.bidPx : 0);
+    const ask1 = (book && book.asks && book.asks[0]) ? book.asks[0][0] : (tk ? tk.askPx : 0);
+    if (!bid1 || !ask1) return;
+
+    // 价格已进入 FVG 缺口/VWAP 有效区，直接贴盘口买一/卖一挂 Maker 限价单，避免外挂 $3 踏空撤单
+    const makerPx = sigDir === 'long'
+      ? this._roundPx(bid1, instId)
+      : this._roundPx(ask1, instId);
+
+    this._breakevenArmed = false;
+    this.engine.placeLimitOrder({
+      instId,
+      kind: 'open',
+      direction: sigDir,
+      limitPrice: makerPx,
+      marginUsdt: useMargin,
+      leverage: lev,
+      ttlSec: entryTtlSec,
+      source: entryTag,
+    });
+    this._lastSignal = `${entryTag}，已挂 0.02% Maker 埋伏单 @ ${makerPx.toFixed(dec)} (${useMargin.toFixed(2)}U × ${lev}x，目标+${tpPct}%/止损-${slPct}%)`;
   }
 
   async _runXauGrid() {

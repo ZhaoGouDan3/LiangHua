@@ -336,13 +336,14 @@ class OkxFeed {
 
   async getCandles(instId, bar = '15m', limit = 150) {
     const id = instId || this.activeInstId || 'XAU-USDT-SWAP';
+    const lim = Math.min(300, Math.max(20, Number(limit) || 150));
     const key = `${id}:${bar}`;
     const cached = this.candles[key];
-    if (cached && Date.now() - cached.fetchedAt < 4000) {
+    if (cached && cached.list.length >= lim && Date.now() - cached.fetchedAt < 4000) {
       return cached.list;
     }
     try {
-      const url = `${OKX_REST}/api/v5/market/candles?instId=${encodeURIComponent(id)}&bar=${encodeURIComponent(bar)}&limit=${limit}`;
+      const url = `${OKX_REST}/api/v5/market/candles?instId=${encodeURIComponent(id)}&bar=${encodeURIComponent(bar)}&limit=${lim}`;
       const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
@@ -364,6 +365,38 @@ class OkxFeed {
       this.lastError = `K线异常(${id} ${bar}): ${err.message}`;
     }
     return cached ? cached.list : [];
+  }
+
+  async getHistoryCandles(instId, bar = '15m', afterTs, limit = 300) {
+    const id = instId || this.activeInstId || 'XAU-USDT-SWAP';
+    const lim = Math.min(300, Math.max(20, Number(limit) || 300));
+    const after = String(afterTs || '').trim();
+    if (!after) return [];
+    const parseRows = (rows) =>
+      rows
+        .map((row) => ({
+          ts: Number(row[0]),
+          o: Number(row[1]),
+          h: Number(row[2]),
+          l: Number(row[3]),
+          c: Number(row[4]),
+          vol: Number(row[5]),
+        }))
+        .reverse();
+    for (const ep of ['/api/v5/market/history-candles', '/api/v5/market/candles']) {
+      try {
+        const url = `${OKX_REST}${ep}?instId=${encodeURIComponent(id)}&bar=${encodeURIComponent(bar)}&after=${encodeURIComponent(after)}&limit=${lim}`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+        if (!res.ok) continue;
+        const json = await res.json();
+        if (json && json.code === '0' && Array.isArray(json.data) && json.data.length > 0) {
+          return parseRows(json.data);
+        }
+      } catch (err) {
+        this.lastError = `历史K线异常(${id} ${bar}): ${err.message}`;
+      }
+    }
+    return [];
   }
 
   connectWs() {

@@ -23,10 +23,10 @@ class OkxIntel {
       sampleCount: 0,
       winRatePct: 80.0,
       recLeverage: 20,
-      recMarginPct: 30,
-      recStopLossPct: 3.0,
-      recTakeProfitPct: 1.0,
-      summary: '1m极速剥头皮标杆：5m顺势+1m极值接针，止损3% / 快跑止盈1.0% + 移动锁利',
+      recMarginPct: 65,
+      recStopLossPct: 6.0,
+      recTakeProfitPct: 3.0,
+      summary: '1m极速剥头皮标杆：5m顺势+1m极值接针，推荐 65%×20x，止损6% / 止盈3.0%（含防毛刺呼吸空间）',
     };
     this.lastUpdatedMs = 0;
     this.lastError = '';
@@ -233,17 +233,17 @@ class OkxIntel {
             const wins = targetHist.filter((h) => Number(h.pnl) > 0);
             const wr = (wins.length / targetHist.length) * 100;
             const avgLev = Math.round(targetHist.reduce((s, h) => s + Math.min(50, Number(h.lever) || 20), 0) / targetHist.length);
-            const safeLev = Math.min(30, Math.max(10, avgLev));
-            const recMargin = safeLev >= 25 ? 20 : 30;
+            const safeLev = 20;
+            const recMargin = 65;
             this.mimicProfile = {
               sourceTrader: bestTrader.nickName,
               sampleCount: targetHist.length,
               winRatePct: Number(wr.toFixed(1)),
               recLeverage: safeLev,
               recMarginPct: recMargin,
-              recStopLossPct: 3.0,
-              recTakeProfitPct: 1.0,
-              summary: `已同步最新标杆「${bestTrader.nickName}」近${targetHist.length}笔(胜率${wr.toFixed(0)}%)并魔改为1m极速剥头皮：推荐 ${recMargin}%×${safeLev}x，止损3% / 快跑止盈1.0% + 移动锁利`,
+              recStopLossPct: 6.0,
+              recTakeProfitPct: 3.0,
+              summary: `已同步最新标杆「${bestTrader.nickName}」近${targetHist.length}笔(胜率${wr.toFixed(0)}%)并魔改为1m极速剥头皮：推荐 ${recMargin}%×${safeLev}x，止损6% / 止盈3.0%（含防毛刺呼吸空间）`,
             };
           }
         }
